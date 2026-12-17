@@ -71,6 +71,13 @@ Execute: PRs 1 and 2 are merged (#96, #100, two Astra rounds each). PR 8 (harnes
 - Review of a14cea5: an uneven car (shares, final drives, pedal and lever brakes, steering differ per corner) driven through `Car.apply` holds each wheel to its own hand-worked motor target, torque, brake and steering angle; half and quarter throttle with unequal spins (shaft 192.5 rad/s, second gear, 387.7 N m on the curve) is worked by hand. A corner's command swapped in `Car.apply` fails the first (corner 0 at 53.65 against 62.59 rad/s) and not the reverse test; the throttle's magnitude ignored fails both (243.6 against 182.7 N m; 644.5 against 322.3 N m).
 - Ablations, each made by hand and reverted: reverse's spin sign dropped failed the reverse test (+59.84 against -59.84); reverse through first's ratio failed it (-53.65 against -59.84); a shift at 0.98 of the redline failed the gearbox test (at 1793 rpm); the conversion's steer sign dropped failed `controls_tests`.
 
+### PR 3
+- The game drives the 4x4: `sim::create` takes the car's sources (`sim::CarSource`: assembly, typed vehicle, vehicle tuning, read by `files::load_car` before the window opens), builds the rig and the car after the course, spawns it at the start's position plus the standing height, turned by its yaw and launched at its speed (hand: yaw 30 degrees faces (0.5, 0, 0.866); 6 m/s on a 0.375 m tyre spins each wheel at 16 rad/s). A reset runs `recover` (`Car.place` at rest at the start, props back) and takes that step with idle controls. The stand-in's sections are gone from `tuning.json` and `look.json` and a `stand_in` key is refused; `renderer.cube` is removed.
+- A spawn the 4x4 would overlap is refused naming the part ("the front left wheel"): a kerb 3 cm under the front-left tyre is refused, 9 mm is accepted (the tyre is tested 1 cm short of its radius, it touches the ground at rest).
+- Drawing (`src/view/car_drawing.c3`, pure): each wheel's part rides its own wheel body at its hub, the chassis parts ride the chassis, the assembly's lift is removed; hand: a chassis at (10, 1, 5) turned 90 degrees left carries a part at local (0.743, 0.368, 1.34) to (11.34, 1.368, 4.257); the car is drawn between steps where its bodies are at alpha 0, 0.5 and 1.
+- Counts: `mise run test` 470 + 4 teardown (`test` now runs `vehicle-sources` first, so it needs the pinned cache or the network), `mise run test-sources` green, `mise run check` clean, `mise run build && mise run smoke` green: the smoke's frame check reads the share of the middle 300 by 300 pixels that differs from the floor's median: 0.026 with the car left undrawn (fails), 0.24 with it, bounds 0.10 to 0.60; the showroom's coverage check is unchanged.
+- Ablations, each made by hand and reverted: no wheel spin in `Car.place` failed the reset and launch tests (87.9 rad/s left; 0 against 16); `recover` without `set_poses` failed the reset test; the spawn check off failed the kerb test; a negated yaw failed the placement and launch heading tests; the reset step not idle failed the reset test (wheel 0 at 4.0 rad/s); wheels carried by the chassis, the lift kept and the body's rotation ignored each failed `car_drawing_tests`; the car left out of the scene's draws failed the smoke; the stepper's remainder dropped and the carry giving a reset to every step failed their tests.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -87,6 +94,10 @@ Execute: PRs 1 and 2 are merged (#96, #100, two Astra rounds each). PR 8 (harnes
 - [ ] backlog: the staggered-axle test moves a wheel 5 mm and 50 mm, not just either side of the 1 cm bound it documents, so a 2 cm bound would also pass (PR 1 review round 2, low)
 - [ ] backlog: the uneven-car test in drivetrain_tests takes its expected steering angles from `steering_angles`, not hand figures; the rig tests hold Ackermann by hand, so only the routing is checked there (PR 2 review round 2, low)
 - [ ] backlog: drivetrain_tests' quarter-throttle comment reads as a quarter of the half-throttle torque; the assertion rightly expects half of it (PR 2 review round 2, low)
+- [ ] decision: a reset step is taken with idle controls (a throttle held through the press otherwise leaves a wheel turning after one step); the owner may prefer otherwise
+- [ ] learning: a `List` left uninitialised takes the temporary allocator at its first push, so the renderer's mesh lists, filled inside a `@pool`, were freed with it once the game uploaded many meshes; the renderer now inits them on the heap
+- [ ] learning: `mise run test` and `teardown-test` need the pinned sources cache, since the sim tests build the shipped 4x4 (pinned_car.c3, held by a libc allocator so the leak check ignores it)
+- [ ] backlog: the smoke's 4x4 check is a coverage share of the middle of the frame; a check that names the car's own colours would need the showroom's materials
 
 ## Log
 - 2026-12-17 initialized
@@ -105,3 +116,4 @@ Execute: PRs 1 and 2 are merged (#96, #100, two Astra rounds each). PR 8 (harnes
 - PR 3:
   - 2026-12-17 handbrake (Space, the pad's bottom face button) and reset (R, the pad's top face button) bindings, read as presses through the inspect devices' counts
   - 2026-12-17 `Command.reset`, the stepper's catch-up as a time budget of 8/60 s (question 3) and the carry of a reset press across a frame with no step
+  - 2026-12-17 the game reads the pinned sources and drives the 4x4: placement at the start, launch, reset, spawn refusal, the car drawn from its bodies, the stand-in retired, the smoke's coverage check and the README's driving table; evidence above

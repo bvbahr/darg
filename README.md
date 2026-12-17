@@ -11,7 +11,16 @@ Linux only, for now. The rules the work is held to are in [PILLARS.md](PILLARS.m
 
 ## What works today
 
-A window with a GL context shows a lit stand-in cube on a gridded ground behind a follow camera, moved by a fixed-step simulation that takes only commands (W/S/A/D or the arrows, or a gamepad's triggers and left stick). The simulation's body is a stand-in until the physics engine arrives.
+A window with a GL context shows the classic 4x4 on the proving ground behind a follow camera, driven by a fixed-step simulation that takes only commands. It reads the vehicle's pinned sources from the cache, so `mise run vehicle-sources` comes first and the game runs through `mise run`.
+
+| | Keyboard | Gamepad |
+| --- | --- | --- |
+| Throttle | W or Up | right trigger |
+| Brake, and reverse from rest | S or Down | left trigger |
+| Steer | A and D, or Left and Right | left stick |
+| Handbrake | Space | south button |
+| Put the car back at its start, at rest | R | north button |
+| Fly the free camera, and back | Tab | |
 
 ## Set up, build, run, test
 

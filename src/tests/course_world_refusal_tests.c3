@@ -16,6 +16,7 @@ import darg::sim::frame;
 import darg::sim::sim;
 import darg::sim::tuning;
 import darg::tests::fixtures;
+import darg::tests::pinned_car;
 import darg::tests::sim_scene;
 import std::math;
 
@@ -138,14 +139,19 @@ fn void a_beam_overhead_does_not_refuse_a_clear_start() @test
 	refuses("the same beam at a metre", low, "start", "course: ground.json: starts[0] \"start\": the vehicle envelope overlaps element \"beam\"");
 }
 
-// A beam clear of the 2 m envelope that the stand-in's box, spawned from 1.5 to 2.5 m, still overlaps: the box is made
-// inside it, and the refusal is the simulation's, for the stand-in's own volume. A decimetre higher it is accepted.
-fn void a_beam_the_stand_in_spawns_inside_is_refused() @test
+// A kerb 3 cm high under the front left tyre, which the vehicle envelope (it starts 5 cm above the ground) does not reach:
+// the tyre is refused for it. The tyre stands on the ground at its start, its hub 0.375 m up (0.368 m of the site and the
+// export's 7 mm) and its radius 0.375 m less the 1 cm the check allows a tyre to touch, so the sphere's foot is 1 cm up:
+// a kerb 3 cm high is in it, and one under 1 cm high (9 mm here) is not. The kerb lies under the site, 1.34 m ahead of
+// the start and 0.743 m to its left.
+fn void a_kerb_under_a_tyre_the_envelope_misses_is_refused() @test
 {
-	String beam = "\"elements\": [\n    { \"id\": \"beam\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 3.0] }, \"position\": [0.0, 2.5, -10.0] },";
-	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam);
-	refuses("a beam across the spawn volume", texts, "start", "course: ground.json: starts[0] \"start\": the stand-in's spawn volume overlaps \"beam\"");
-	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam.replace(tmem, "0.0, 2.5, -10.0", "0.0, 2.8, -10.0"));
+	String kerb = "\"elements\": [\n    { \"id\": \"kerb\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [0.2, 0.15, 0.2] }, \"position\": [0.743, -0.12, -8.66] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb);
+	refuses("a kerb under a tyre", texts, "start", "course: ground.json: starts[0] \"start\": the front left wheel of the 4x4, where it spawns, overlaps \"kerb\"");
+	String low = kerb.replace(tmem, "\"position\": [0.743, -0.12", "\"position\": [0.743, -0.141");
+	assert(low != kerb, "the kerb was lowered");
+	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", low);
 	course::Course loaded;
 	defer loaded.free();
 	fixtures::read_course(clear, &loaded);
@@ -193,7 +199,7 @@ fn void a_point_written_twice_is_one_point() @test
 	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
 	sim::Sim made;
 	content::Refusal refusal;
-	assert(sim::create(&tuning, &loaded, &made, &refusal), "%s", refusal.message());
+	assert(sim::create(&tuning, &loaded, pinned_car::source(), &made, &refusal), "%s", refusal.message());
 	made.destroy();
 }
 
@@ -208,7 +214,7 @@ fn void a_course_that_cannot_be_paved_is_refused_before_any_mesh() @test
 	Meshes meshes;
 	sim::Sim refused;
 	content::Refusal refusal;
-	assert(!sim::create(&tuning, &loaded, &refused, &refusal, { .observe = &count_mesh, .context = &meshes }));
+	assert(!sim::create(&tuning, &loaded, pinned_car::source(), &refused, &refusal, { .observe = &count_mesh, .context = &meshes }));
 	assert(refusal.message().contains("overlaps element \"east\" at the height of its top"), "refused with '%s'", refusal.message());
 	assert(meshes.made == 0, "%d meshes were made before the paving was refused", meshes.made);
 }
@@ -260,11 +266,11 @@ fn void a_build_into_a_live_simulation_is_refused() @test
 	defer running.destroy();
 	physics::WorldId world = running.world;
 	content::Refusal refusal;
-	assert(!sim::create(&tuning, &good, &running, &refusal));
+	assert(!sim::create(&tuning, &good, pinned_car::source(), &running, &refusal));
 	assert(refusal.message().contains("already holds a live simulation"), "refused with '%s'", refusal.message());
 	assert(running.world.index1 == world.index1 && running.world.generation == world.generation && physics::world_is_valid(world), "the live world was replaced or destroyed");
 	running.step({ .throttle = 1.0f });
 	// Destroyed, the same output takes a build.
 	running.destroy();
-	assert(sim::create(&tuning, &good, &running, &refusal), "refused after destroy: %s", refusal.message());
+	assert(sim::create(&tuning, &good, pinned_car::source(), &running, &refusal), "refused after destroy: %s", refusal.message());
 }

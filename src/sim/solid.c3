@@ -14,7 +14,7 @@ import darg::sim::pose;
 const ulong ELEMENT = 0x1;
 const ulong TARGET = 0x2;
 const ulong PROP = 0x4;
-const ulong STAND_IN = 0x8;
+const ulong VEHICLE = 0x8;
 const ulong EVERYTHING = ~(ulong)0;
 
 // A body and the one shape it carries.

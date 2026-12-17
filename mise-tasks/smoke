@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 #MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its own grid check finds thin dark lines along rows and down columns of the floor at whatever bearing the demo has, and the render check holds the grid, the depth and the props where it can fix the pose"
-"""Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
-frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
-DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
-below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check on the same
+"""Opens darg's window under Xvfb, where Mesa draws in software, drives the 4x4 by itself for a few hundred
+frames (`--demo`: nobody can hold a key there; the game reads the pinned vehicle sources, fetched and verified first),
+saves the last frame as a BMP and turns it into a PNG under DARG_OUT/smoke. The frame must show the sky as the look
+authors it above the horizon, the course with its grid below, and the 4x4 at the middle (a share of it that differs
+from the floor, within bounds), so a blank, black or missing window or car fails. Then runs render-check on the same
 content, which draws its own frames from fixed poses, reads them back and must pass: the blend, the depth of a marker
 over its ground, the grid's moire, share and two line directions, and a thrown prop where the simulation has it. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
 its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
@@ -28,8 +29,13 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
 SHOTS = OUT / "smoke"
 FRAMES = "240"
-# The body fills a few thousand pixels at the distance the camera follows from; this many say it is drawn at all.
-BODY_PIXELS = 500
+# The middle of the frame, CAR_BLOCK pixels each way from its centre, holds the 4x4 the camera follows. A pixel there differs
+# from the floor when a channel is more than CAR_DIFFERS from the floor's median (8-bit steps); the share that does is read
+# between CAR_SHARE. Measured at 1280x720 with the car, a quarter of the block; with no car, the course's terrain behind and
+# its floor's lines alone, under a twentieth.
+CAR_BLOCK = 150
+CAR_DIFFERS = 40
+CAR_SHARE = (0.10, 0.60)
 # What the showroom exits with when its frame does not show the vehicle (EXIT_REFUSED in src/showroom/main.c3).
 SHOWROOM_REFUSED = 3
 # The frame criterion 7's floor is set for; the display below gives the window exactly this.
@@ -136,10 +142,10 @@ def main():
     bmp.unlink(missing_ok=True)
     showroom_bmp = SHOTS / "showroom.bmp"
     showroom_bmp.unlink(missing_ok=True)
+    # The game and the showroom read the pinned sources, which the fetch has verified before anything runs.
+    subprocess.run([str(ROOT / "mise-tasks" / "vehicle-sources")], check=True)
     game = run("darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
     check = run("render-check", "--content", str(ROOT / "content"))
-    # The showroom reads the pinned sources, which the fetch has verified before anything runs.
-    subprocess.run([str(ROOT / "mise-tasks" / "vehicle-sources")], check=True)
     showroom = run("showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
     wheels = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "wheels")
@@ -177,15 +183,10 @@ def main():
             print(f"  {problem}")
         return 1
     print(
-        f"smoke: drew {FRAMES} frames; the sky, the course and the body are as the look authors them, render-check passed, "
+        f"smoke: drew {FRAMES} frames; the sky and the course are as the look authors them, the 4x4 is at the middle, render-check passed, "
         "and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
     )
     return 0
-
-
-def dominant(color):
-    """The channel a colour is mostly made of."""
-    return max(range(3), key=lambda channel: color[channel])
 
 
 def thin_dark_runs(light):
@@ -266,7 +267,7 @@ def grid_self_check():
 
 def frame_problems(image, look):
     """What the frame lacks of the scene: the sky as authored above the horizon, the course below it with its grid lines
-    (its colours are its materials', which the look does not know), and a block of the body's hue near the centre."""
+    (its colours are its materials', which the look does not know), and the 4x4 at the middle (a share of it that differs from the floor)."""
     width, height = image.size
     problems = []
 
@@ -281,11 +282,14 @@ def frame_problems(image, look):
         problems.append("the bottom rows are mostly the sky's colour: no course is drawn there")
     problems.extend(grid_problems(image))
 
-    near = [image.getpixel((x, y)) for y in range(height // 2 - 150, height // 2 + 150) for x in range(width // 2 - 150, width // 2 + 150)]
-    body = dominant(look["stand_in"]["color"])
-    block = [pixel for pixel in near if pixel[body] > 1.5 * max(pixel[c] for c in range(3) if c != body)]
-    if len(block) < BODY_PIXELS:
-        problems.append(f"fewer than {BODY_PIXELS} pixels of the body's hue near the centre, found {len(block)}")
+    # The 4x4 is where the follow camera keeps it, at the middle of the frame, on the course's floor. The share of the middle
+    # that differs from the floor's own colour is the car's, and the terrain behind it: a missing car leaves the floor's
+    # lines and the terrain's share alone, and a car that fills the middle is not the one the camera follows.
+    near = [image.getpixel((x, y)) for y in range(height // 2 - CAR_BLOCK, height // 2 + CAR_BLOCK) for x in range(width // 2 - CAR_BLOCK, width // 2 + CAR_BLOCK)]
+    median = [sorted(pixel[c] for pixel in floor)[len(floor) // 2] for c in range(3)]
+    share = sum(max(abs(pixel[c] - median[c]) for c in range(3)) > CAR_DIFFERS for pixel in near) / len(near)
+    if not CAR_SHARE[0] <= share <= CAR_SHARE[1]:
+        problems.append(f"{share:.3f} of the middle of the frame differs from the floor, not between {CAR_SHARE[0]} and {CAR_SHARE[1]}: the 4x4 is not drawn as the follow camera keeps it")
     return problems
 
 

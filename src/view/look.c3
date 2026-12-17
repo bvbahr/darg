@@ -62,24 +62,16 @@ struct Grid
 	float line_width;
 }
 
-// What the stand-in body looks like; its size is the tuning's `stand_in.half_extent`.
-struct StandInLook
-{
-	frame::Vec3 color;
-}
-
 struct Look
 {
 	CameraTuning camera;
 	FreeCameraTuning free_camera;
 	Light light;
 	Grid grid;
-	StandInLook stand_in;
 }
 
 const String DOCUMENT = "look";
-const String[] KEYS = { "camera", "free_camera", "light", "grid", "stand_in" };
-const String[] STAND_IN_KEYS = { "color" };
+const String[] KEYS = { "camera", "free_camera", "light", "grid" };
 const String[] CAMERA_KEYS = {
 	"distance", "min_distance", "max_distance", "height", "fov_degrees", "smoothing", "near", "far",
 	"degrees_per_pixel", "stick_degrees_per_second", "zoom_per_step", "stick_steps_per_second"
@@ -128,10 +120,6 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	look.grid.line_width = reader.positive(grid, "grid.", "line_width")!;
 	// Lines as wide as the spacing would cover every surface whole.
 	if (look.grid.line_width >= look.grid.spacing) return reader.refuse("grid.line_width must be under grid.spacing")~;
-
-	content::Node* stand_in = reader.object(root, "", "stand_in")!;
-	reader.only_keys(stand_in, "stand_in.", STAND_IN_KEYS)!;
-	look.stand_in.color = colour::vec3_to_linear(reader.color(stand_in, "stand_in.", "color")!);
 }
 
 fn void? parse_camera(content::Reader* reader, content::Node* node, CameraTuning* camera)

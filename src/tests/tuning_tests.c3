@@ -39,8 +39,6 @@ fn void the_fixture_is_read() @test
 	assert(loaded.vehicle.steering.max_torque == 1500.0f);
 	assert(loaded.vehicle.hold.damping_ratio == 2.0f);
 	assert(loaded.input.steer_seconds == 0.5f);
-	assert(loaded.stand_in.half_extent == 0.4f && loaded.stand_in.spawn_height == 1.5f);
-	assert(loaded.stand_in.push == 10.0f && loaded.stand_in.brake == 16.0f && loaded.stand_in.rolling_drag == 0.6f);
 }
 
 fn void the_solver_limits_are_accepted_at_the_bound_and_refused_above_it() @test
@@ -80,11 +78,6 @@ fn void a_value_out_of_range_is_refused() @test
 	refuses("the keys never return", "\"centre_seconds\": 0.25", "\"centre_seconds\": 0.0", "input.centre_seconds");
 	refuses("the lock never shrinks", "\"half_lock_speed\": 20.0", "\"half_lock_speed\": 0.0", "input.half_lock_speed");
 	refuses("the keys return no faster than they turn", "\"centre_seconds\": 0.25", "\"centre_seconds\": 0.5", "input.centre_seconds must be under input.steer_seconds");
-	refuses("the stand-in has no size", "\"half_extent\": 0.4", "\"half_extent\": 0.0", "stand_in.half_extent");
-	refuses("the stand-in spawns in the ground", "\"spawn_height\": 1.5", "\"spawn_height\": 0.2", "stand_in.spawn_height must be at least stand_in.half_extent");
-	refuses("the stand-in does not push", "\"push\": 10.0", "\"push\": 0.0", "stand_in.push");
-	refuses("the stand-in does not brake", "\"brake\": 16.0", "\"brake\": 0.0", "stand_in.brake");
-	refuses("the stand-in drags backwards", "\"rolling_drag\": 0.6", "\"rolling_drag\": -0.6", "stand_in.rolling_drag");
 	refuses("gravity has two numbers", "[0.0, -9.81, 0.0]", "[0.0, -9.81]", "gravity must have 3 numbers");
 }
 
@@ -96,9 +89,7 @@ fn void a_key_the_file_lacks_or_does_not_know_is_refused() @test
 	refuses("a vehicle key is unknown", "\"reverse_below\": 1.0", "\"reverse_below\": 1.0, \"mass\": 900.0", "vehicle.mass is not a known key");
 	refuses("a top-level key is unknown", "\"step_hz\": 60,", "\"step_hz\": 60, \"step\": 30,", "step is not a known key");
 	refuses("a steering key is unknown", "\"hertz\": 10.0", "\"hertz\": 10.0, \"spring\": 1.0", "vehicle.steering.spring is not a known key");
-	refuses("the stand-in section is misnamed", "  },\n  \"stand_in\": {", "  },\n  \"stand_out\": {", "stand_out is not a known key");
-	refuses("a stand-in key is missing", "    \"push\": 10.0,\n", "", "stand_in.push is missing");
-	refuses("a stand-in key is unknown", "\"push\": 10.0", "\"push\": 10.0, \"mass\": 1.0", "stand_in.mass is not a known key");
+	refuses("the retired stand-in section is no longer known", "  }\n}", "  },\n  \"stand_in\": { \"half_extent\": 0.4 }\n}", "stand_in is not a known key");
 	refuses("a hold key is unknown", "\"hertz\": 60.0", "\"hertz\": 60.0, \"spring\": 1.0", "vehicle.hold.spring is not a known key");
 }
 

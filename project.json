@@ -11,7 +11,7 @@
   "targets": {
     "darg": {
       "type": "executable",
-      "sources": [ "src/app/**", "src/gl/**" ],
+      "sources": [ "src/app/**", "src/gl/**", "src/sources/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
     "showroom": {
@@ -21,7 +21,7 @@
     },
     "render-check": {
       "type": "executable",
-      "sources": [ "src/render_check/**", "src/gl/**", "src/app/files.c3" ],
+      "sources": [ "src/render_check/**", "src/gl/**", "src/app/files.c3", "src/sources/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
     "sources-tests": {
@@ -30,13 +30,13 @@
     },
     "tests": {
       "type": "test",
-      "sources": [ "src/tests/*", "src/app/files.c3", "src/box_car/**" ],
+      "sources": [ "src/tests/*", "src/app/files.c3", "src/box_car/**", "src/sources/**" ],
       "c-sources": [ "physics/probe/**" ],
       "c-include-dirs": [ "physics/box3d/include" ]
     },
     "teardown-test": {
       "type": "test",
-      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3", "src/tests/sim_scene.c3" ]
+      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3", "src/tests/sim_scene.c3", "src/tests/pinned_car.c3", "src/sources/**" ]
     }
   }
 }

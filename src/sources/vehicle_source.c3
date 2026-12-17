@@ -10,6 +10,7 @@ module darg::sources::vehicle_source;
 import darg::model::glb;
 import darg::sim::assembly;
 import darg::sim::content;
+import darg::sim::vehicle;
 import darg::sources::cache;
 import std::collections::list;
 
@@ -39,6 +40,43 @@ fn bool load(Allocator allocator, cache::Cache* sources, String vehicle, Loaded*
 		assembly::Documents documents;
 		if (!gather(sources, vehicle, &documents, refusal)) return false;
 		return load_documents(allocator, sources, &documents, vehicle, loaded, refusal);
+	};
+}
+
+// A vehicle to drive: what `load` gives, and the typed vehicle the same sources' vehicles document gives of it.
+struct Driven
+{
+	Loaded loaded;
+	vehicle::Vehicle driving;
+}
+
+// Returns what `load_driven` allocated.
+fn void Driven.free(&self, Allocator allocator)
+{
+	self.driving.free();
+	self.loaded.free(allocator);
+	*self = { };
+}
+
+// As `load`, and the vehicle read as well: what a game or a test hands the simulation to build the car from. False leaves
+// `driven` as it was and allocates nothing that stays.
+fn bool load_driven(Allocator allocator, cache::Cache* sources, String blueprint, Driven* driven, content::Refusal* refusal)
+{
+	refusal.len = 0;
+	@pool()
+	{
+		assembly::Documents documents;
+		if (!gather(sources, blueprint, &documents, refusal)) return false;
+		Loaded loaded;
+		if (!load_documents(allocator, sources, &documents, blueprint, &loaded, refusal)) return false;
+		vehicle::Vehicle driving;
+		if (!vehicle::read(allocator, &loaded.assembly, documents.vehicles, &driving, refusal))
+		{
+			loaded.free(allocator);
+			return false;
+		}
+		*driven = { .loaded = loaded, .driving = driving };
+		return true;
 	};
 }
 

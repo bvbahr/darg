@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The windowed game: an SDL3 window with a GL context, a fixed-step simulation moved by commands, and a render loop
-// that draws the course and the bodies on it at their poses interpolated between steps. It opens flying the free camera
-// over the course; Tab switches to driving the stand-in behind a follow camera and back. The devices are read here and
-// become commands before the simulation sees them; the simulation reads no device, window or clock.
+// that draws the course and the 4x4 on it at their poses interpolated between steps. It opens driving the 4x4 behind a
+// follow camera; Tab switches to flying the free camera over the course and back. The vehicle's sources are read here, from
+// the pinned cache, and its tuning from the content; the devices are read here and become commands before the simulation
+// sees them; the simulation reads no device, window, clock or file.
 module darg::app::main;
 
 import darg::app::devices;
@@ -15,22 +16,26 @@ import darg::input::bindings;
 import darg::input::free_camera_bindings;
 import darg::input::inspect_devices;
 import darg::input::view_mode;
+import darg::loop::carry;
 import darg::loop::stepper;
+import darg::model::glb;
 import darg::sim::command;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::pose;
+import darg::sim::rig;
 import darg::sim::sim;
 import darg::sim::tuning;
 import darg::sim::frame;
 import darg::view::camera;
-import darg::view::colour;
+import darg::view::car_drawing;
 import darg::view::course_drawing;
 import darg::view::free_camera;
 import darg::view::look;
 import darg::view::mesh;
+import darg::view::model_mesh;
 import darg::view::scene;
-import darg::view::transform;
+import darg::view::subject;
 import sdl3;
 import std::io;
 import std::math;
@@ -50,7 +55,7 @@ struct Options
 	bool capture;
 	String screenshot;
 	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
-	// way to press one here), and so opens driving and not flying.
+	// way to press one here).
 	bool demo;
 }
 
@@ -103,16 +108,21 @@ fn int main(String[] args)
 	course::Course proving_ground;
 	defer proving_ground.free();
 	if (!files::load_content(options.content, &tuning, &look, &proving_ground)) return 1;
-	return play(&options, &tuning, &look, &proving_ground);
+	// Read before the window opens, as the course is: sources the cache lacks stop the game with the task that fetches them.
+	files::Car car;
+	if (!files::load_car(options.content, &tuning, mem, &car)) return 1;
+	defer car.free(mem);
+	return play(&options, &tuning, &look, &proving_ground, &car);
 }
 
-fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
+fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground, files::Car* car)
 {
-	// Built before the window opens: a course the world refuses (a start off the ground, a hull that is no solid) stops
-	// the game as a bad tuning does.
+	// Built before the window opens: a course the world refuses (a start off the ground, a hull that is no solid) or a car
+	// that does not stand on its start stops the game as a bad tuning does.
 	content::Refusal refusal;
 	sim::Sim sim;
-	if (!sim::create(tuning, proving_ground, &sim, &refusal))
+	sim::CarSource source = car.source();
+	if (!sim::create(tuning, proving_ground, &source, &sim, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return 1;
@@ -151,15 +161,36 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		mesh_ids[i] = renderer.upload(&uploaded);
 	}
 
+	// What the 4x4 looks like, uploaded once: every primitive of every model, which a part and its twin on the far side share.
+	usz[] first_primitive = mem::new_array(usz, car.driven.loaded.meshes.len);
+	defer free(first_primitive);
+	foreach (i, &model : car.driven.loaded.meshes)
+	{
+		foreach (j, &primitive : model.primitives)
+		{
+			@pool()
+			{
+				mesh::Mesh uploaded = model_mesh::of(primitive);
+				usz at = renderer.upload(&uploaded);
+				if (j == 0) first_primitive[i] = at;
+			};
+		}
+	}
+	subject::Subject subject = subject::of(mem, &car.driven.loaded.assembly);
+	defer subject.free(mem);
+	car_drawing::Mounted[] mounted = car_drawing::mounted(mem, &subject, &sim.car.rig);
+	defer free(mounted.ptr);
+
 	devices::Devices devices = { .window = window };
 	devices.rescan();
 	defer devices.close();
 
 	stepper::Stepper stepper = stepper::create(tuning.step_hz);
+	carry::Carry carried;
 	bindings::KeySteer key_steer;
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);
 	free_camera::Camera free = free_camera::create(&look.free_camera, proving_ground);
-	view_mode::Mode mode = options.demo ? view_mode::Mode.DRIVE : view_mode::Mode.INSPECT;
+	view_mode::Mode mode = view_mode::Mode.DRIVE;
 
 	bool running = true;
 	bool captured = false;
@@ -209,12 +240,14 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		readings.handbrake = readings.handbrake || inspected.handbrake_held();
 		readings.reset = inspected.reset_pressed();
 		command::Command command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
+		// A press waits here for a step if this frame has none, and reaches exactly one.
+		carried.note(command);
 		int steps = stepper.advance(frame_seconds);
-		for (int i = 0; i < steps; i++) sim.step(command);
+		for (int i = 0; i < steps; i++) sim.step(carried.for_step(command, i));
 
 		float alpha = stepper.alpha();
 		pose::Transform shown = sim.body.between(alpha);
-		// The follow camera keeps easing behind the stand-in whichever mode it is in, so that switching back finds it in place.
+		// The follow camera keeps easing behind the 4x4 whichever mode it is in, so that switching back finds it in place.
 		camera.follow(shown, (float)frame_seconds);
 		@pool()
 		{
@@ -222,7 +255,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 			foreach (i, &target : sim.course.targets) targets[i] = target.pose.between(alpha);
 			free_camera::Command flying = free_camera_bindings::to_command(inspect_devices::readings(&inspected), &look.free_camera, &tuning.input, (float)frame_seconds);
 			free.advance(mode.camera_command(flying), (float)frame_seconds, proving_ground, targets);
-			scene::Draw[] draws = scene_draws(&renderer, look, &drawing, mesh_ids, &sim, alpha, shown, tuning.stand_in.half_extent);
+			scene::Draw[] draws = scene_draws(&drawing, mesh_ids, &sim, alpha, mounted, car.driven.loaded.meshes, first_primitive);
 			float aspect = (float)width / (float)height;
 			bool inspecting = mode == view_mode::Mode.INSPECT;
 			Matrix4f view_projection = inspecting ? free.view_projection(aspect) : camera.view_projection(aspect);
@@ -256,19 +289,16 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 	return 0;
 }
 
-// The frame's draws, in the temporary allocator: the course's parts and then the stand-in body, `body_half_extent` from its
-// centre to each face (the extent the simulation collides with), a placement of the renderer's unit cube. The colours are
-// linear light already.
-fn scene::Draw[] scene_draws(renderer::Renderer* renderer, look::Look* look, course_drawing::Drawing* drawing, usz[] mesh_ids, sim::Sim* sim, float alpha, pose::Transform body, float body_half_extent)
+// The frame's draws, in the temporary allocator: the course's parts and then the 4x4's, each piece of it at the pose of the
+// body that carries it, `alpha` of the way between the simulation's last two steps.
+fn scene::Draw[] scene_draws(course_drawing::Drawing* drawing, usz[] mesh_ids, sim::Sim* sim, float alpha, car_drawing::Mounted[] mounted, glb::Model[] models, usz[] first_primitive)
 {
 	scene::Draw[] course = drawing.draws(sim, alpha, mesh_ids);
-	scene::Draw[] draws = mem::talloc_array(scene::Draw, course.len + 1);
+	pose::Transform[rig::CORNERS] wheels;
+	foreach (i, &wheel : sim.wheels) wheels[i] = wheel.between(alpha);
+	scene::Draw[] car = car_drawing::draws(mounted, models, first_primitive, sim.body.between(alpha), wheels);
+	scene::Draw[] draws = mem::talloc_array(scene::Draw, course.len + car.len);
 	draws[:course.len] = course[..];
-	float side = 2.0f * body_half_extent;
-	draws[course.len] = {
-		.mesh = renderer.cube,
-		.placement = transform::plain(body, { side, side, side }),
-		.colour = colour::opaque(look.stand_in.color),
-	};
+	draws[course.len:car.len] = car[..];
 	return draws;
 }

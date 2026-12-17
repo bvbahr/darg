@@ -18,7 +18,10 @@ import std::math;
 const physics::Quat AXES = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 const float[<3>] SLIDE = { 1.0f, 0.0f, 0.0f }; // frame A's x, which the frames turn to up
 const float[<3>] SPIN = { 0.0f, 0.0f, 1.0f }; // frame B's z, which the frames turn to the axle
+const float[<3>] AXLE = { 1.0f, 0.0f, 0.0f }; // the wheel body's x, which a wheel rolling forward turns about, positive
 const float[<3>] HANG = { 0.0f, 1.0f, 0.0f }; // the vehicle's up, which a wheel hangs below
+// The category Box3D gives a shape that is given none: what a scenario's car is, where no query tells a car from the ground.
+const ulong BOX3D_CATEGORY = 0x1;
 
 // The tyre, as the seam builds it: a body of `mass` at the hub whose inertia is the diagonal about the hub, `axle` about its
 // axle (the body's x) and `diameter` about the other two, a shape of `radius` and `width`, and Box3D's one friction and rolling
@@ -156,8 +159,8 @@ fn float[<3>] Def.hub(&self, float[<3>] origin, physics::Quat orientation, float
 // Builds the wheel `def` describes: its body at the hub, its tyre, and its joint to `chassis`, whose pose is at `origin` of the
 // vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring stands it. Every wheel has its
 // steering on, an unsteered one held at a zero limit, because the solver warm-starts a wheel's spin impulse twice where
-// steering is off (wheel_joint.c).
-fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, physics::Quat orientation, float hang)
+// steering is off (wheel_joint.c). The tyre's shape is of `category`, which is what a query's mask names it by.
+fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, physics::Quat orientation, float hang, ulong category = BOX3D_CATEGORY)
 {
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
@@ -171,6 +174,7 @@ fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, phy
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = tyre.friction;
 	shape_def.base_material.rolling_resistance = tyre.rolling_resistance;
+	shape_def.filter.category_bits = category;
 	ShapeId shape = tyre_shape(body, &shape_def, tyre);
 	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is its model's boxes'.
 	float axle = tyre.axle_inertia;

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // How the simulation tests make a simulation: through `sim::create`, the one entry the game builds by, of a course the
-// test loaded and owns. A test frees the simulation with `destroy` before its course.
+// test loaded and owns, with the 4x4 of the pinned sources (pinned_car.c3). A test frees the simulation with `destroy`
+// before its course.
 module darg::tests::sim_scene;
 
 import darg::physics;
@@ -14,6 +15,7 @@ import darg::sim::sim;
 import darg::sim::solid;
 import darg::sim::tuning;
 import darg::tests::fixtures;
+import darg::tests::pinned_car;
 import std::math;
 import std::math::quaternion;
 
@@ -34,7 +36,7 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 {
 	sim::Sim made;
 	content::Refusal refusal;
-	assert(sim::create(tuning, course, &made, &refusal), "the simulation: %s", refusal.message());
+	assert(sim::create(tuning, course, pinned_car::source(), &made, &refusal), "the simulation: %s", refusal.message());
 	return made;
 }
 
@@ -119,7 +121,7 @@ fn String refusal_of(tuning::Tuning* tuning, course::Course* course)
 {
 	sim::Sim refused;
 	content::Refusal refusal;
-	assert(!sim::create(tuning, course, &refused, &refusal), "the simulation was built, and a refusal was expected");
+	assert(!sim::create(tuning, course, pinned_car::source(), &refused, &refusal), "the simulation was built, and a refusal was expected");
 	assert(refusal.message().len > 0, "the simulation was refused without a reason");
 	return refusal.message().copy(tmem);
 }

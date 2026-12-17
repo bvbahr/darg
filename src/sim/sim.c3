@@ -1,40 +1,55 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The simulation: the proving ground built into a Box3D world, a stand-in body on it, stepped at a fixed rate by
-// commands alone. It never reads a device, a window or the frame clock, and no file: time here is a count of steps,
-// so the same commands over the same course always produce the same world, on a screen or in a test. The vehicle
-// replaces the stand-in; its numbers are the tuning's `stand_in` section.
+// The simulation: the proving ground built into a Box3D world, the 4x4 on it, stepped at a fixed rate by commands alone.
+// It never reads a device, a window or the frame clock, and no file: time here is a count of steps, so the same commands
+// over the same course always produce the same world, on a screen or in a test. The 4x4 is given whole, as an assembly, a
+// typed vehicle and the vehicle tuning the caller read (`CarSource`), and the simulation derives the rig it is built from.
 //
 // One world per simulation, with no state outside it, so two simulations exist at once and a reload can build and
 // check a new one whole before letting the running one go. The simulation owns the world and every mesh its shapes
 // point at, and destroys the world first and frees the meshes after (mesh_store.c3); the course it was built from stays
-// its loader's, and it holds no reference to it.
+// its loader's, and it holds no reference to it, nor to the car's documents.
 //
-// The bodies are made in a fixed order (D-YSJDWFH3TAOY6YOA): the course's elements, its targets, its props, then what the
-// simulation adds. Static bodies keep no pose. Every moving body keeps a `pose::Pose` beside its record, read from the
-// body after each step and never computed, so what a renderer interpolates is what collided.
+// The bodies are made in a fixed order (D-YSJDWFH3TAOY6YOA): the course's elements, its targets, its props, then the car's
+// chassis and its four wheels. Static bodies keep no pose. Every moving body keeps a `pose::Pose` beside its record, read
+// from the body after each step and never computed, so what a renderer interpolates is what collided.
 module darg::sim::sim;
 
 import darg::physics;
+import darg::sim::assembly;
+import darg::sim::car;
+import darg::sim::chassis;
 import darg::sim::command;
 import darg::sim::content;
+import darg::sim::controls;
 import darg::sim::course;
 import darg::sim::course_world;
 import darg::sim::frame;
 import darg::sim::mesh_store;
 import darg::sim::pose;
+import darg::sim::rig;
 import darg::sim::solid;
 import darg::sim::target;
 import darg::sim::tuning;
+import darg::sim::vehicle;
+import darg::sim::vehicle_tuning;
+import darg::sim::wheel;
 import darg::sim::world;
 import std::math;
-import std::math::quaternion;
 
-// The stand-in is on the ground when it touches a surface whose normal is this near up (cos 60 degrees): a wall or a
-// kerb's face is no ground, a ramp or a hill's slope is.
-const float SUPPORT_MIN_UP = 0.5f;
-const String STAND_IN_NAME = "stand_in";
+// How far inside the tyre's radius the spawn check reaches: a tyre standing on the ground at its start touches it, and
+// that is no overlap.
+const float TYRE_TOUCH = 0.01f;
+
+// What the 4x4 is built from, read by the caller from the sources and the content: the assembly of the vehicle the
+// tuning names, its typed vehicle, and the vehicle tuning. All three are borrowed, and are not kept.
+struct CarSource
+{
+	assembly::Assembly* assembly;
+	vehicle::Vehicle* vehicle;
+	vehicle_tuning::VehicleTuning* tuning;
+}
 
 struct Sim
 {
@@ -44,21 +59,21 @@ struct Sim
 	mesh_store::Store meshes;
 	// The course's bodies, by its indices: elements, then targets, then props.
 	course_world::Built course;
-	solid::Solid stand_in_solid;
-	// The stand-in's pose across the latest step. It never turns: its heading is the start's.
+	car::Car car;
+	// Where a reset puts the car: the start's position raised by the rig's standing height, turned by its heading.
+	pose::Transform home;
+	// The chassis's pose across the latest step, and each wheel's, in the rig's corner order.
 	pose::Pose body;
-	float stand_in_mass;
-	frame::Vec3 forward;
-	frame::Vec3 right;
+	pose::Pose[rig::CORNERS] wheels;
 	long tick;
 }
 
-// Builds the simulation of `course` under `tuning`, the stand-in at the start the tuning names, into `sim`, which then
-// owns a world, and false, with the reason in `refusal`, if the tuning or the course is refused; `sim` is then empty
-// and nothing is left behind. `sim` must be empty (zeroed, or destroyed): one that holds a live simulation is refused
-// and left as it was. The course is read, never kept. The observer, none in the game, is told of each mesh as
-// it is made (mesh_store.c3).
-fn bool create(Tuning* tuning, course::Course* course, Sim* sim, content::Refusal* refusal, mesh_store::Observer observer = { })
+// Builds the simulation of `course` under `tuning`, the 4x4 of `source` at the start the tuning names, going at the start's
+// authored speed, into `sim`, which then owns a world, and false, with the reason in `refusal`, if the tuning, the course or
+// the car is refused; `sim` is then empty and nothing is left behind. `sim` must be empty (zeroed, or destroyed): one that
+// holds a live simulation is refused and left as it was. The course and the source are read, never kept. The observer, none
+// in the game, is told of each mesh as it is made (mesh_store.c3).
+fn bool create(Tuning* tuning, course::Course* course, CarSource* source, Sim* sim, content::Refusal* refusal, mesh_store::Observer observer = { })
 {
 	refusal.len = 0;
 	if (physics::world_is_valid(sim.world))
@@ -75,6 +90,8 @@ fn bool create(Tuning* tuning, course::Course* course, Sim* sim, content::Refusa
 		(void)refusal.refuse("tuning: vehicle.start \"%s\" is not a start of the course", tuning.vehicle.start.str());
 		return false;
 	}
+	rig::Rig rig;
+	if (!rig::derive(source.assembly, source.vehicle, source.tuning, tuning, &rig, refusal)) return false;
 	sim.tuning = *tuning;
 	sim.settings = world::settings(tuning);
 	sim.course.init();
@@ -86,36 +103,82 @@ fn bool create(Tuning* tuning, course::Course* course, Sim* sim, content::Refusa
 		return false;
 	}
 	course::Start* at = course.starts.get_ref((sz)start);
-	if (!sim.spawn_is_clear(course, at, refusal))
+	sim.home = {
+		.position = at.position + frame::UP * rig.standing_height,
+		.rotation = target::heading_rotation((double)at.yaw),
+	};
+	if (!sim.spawn_is_clear(course, at, source.assembly, &rig, refusal))
 	{
 		sim.destroy();
 		return false;
 	}
-	sim.add_stand_in(at);
+	physics::Transform placed = solid::to_box3d(sim.home);
+	car::Car? built = car::build(sim.world, &rig, source.assembly, sim.home.position, placed.q, 0.0f, solid::VEHICLE);
+	if (catch built)
+	{
+		(void)refusal.refuse("car: %s: Box3D made no shape for a box of the chassis", course.place(at.origin));
+		sim.destroy();
+		return false;
+	}
+	sim.car = built;
+	sim.car.place(sim.home.position, placed.q, at.speed);
+	sim.set_poses();
 	return true;
 }
 
-// Whether the stand-in's box, where it is made (the start's position raised by the spawn height, turned to its
-// heading), overlaps no element or target at its first pose: the start's own envelope is checked when the course is
-// built, and the box is not that volume. The refusal names the start's record and the body.
-fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, content::Refusal* refusal)
+// Whether the car, where it is made (the start's position raised by the standing height, turned to the start's heading),
+// overlaps no element or target at its first pose: its chassis's boxes and its tyres, a tyre by a sphere `TYRE_TOUCH` inside
+// its radius, so a tyre standing on the ground is not an overlap. The start's own envelope is checked when the course is
+// built, and the envelope is not the car's volume. The refusal names the start's record and the body. It is made before the
+// car, so the car's own shapes are never in the way.
+fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, assembly::Assembly* source, rig::Rig* rig, content::Refusal* refusal)
 {
-	tuning::StandIn* stand_in = &self.tuning.stand_in;
-	quaternion::Quat heading = target::heading_rotation((double)start.yaw);
+	ShapeProxy proxy = { .count = 8, .radius = 0.0f };
 	physics::Vec3[8] corners;
-	foreach (i, &corner : corners)
+	proxy.points = &corners;
+	pose::Transform home = self.home;
+	physics::Vec3 centre = solid::vec_to_box3d(home.position);
+	QueryFilter sees = solid::seeing(solid::ELEMENT | solid::TARGET);
+	@pool()
 	{
-		float half = stand_in.half_extent;
-		frame::Vec3 local = { (i & 1) != 0 ? half : -half, (i & 2) != 0 ? half : -half, (i & 4) != 0 ? half : -half };
-		*corner = solid::vec_to_box3d(heading.rotate_vec3(local));
-	}
+		foreach (box : chassis::boxes(source))
+		{
+			foreach (i, &corner : corners)
+			{
+				frame::Vec3 local = {
+					(float)((i & 1) != 0 ? box.max.x : box.min.x),
+					(float)((i & 2) != 0 ? box.max.y : box.min.y),
+					(float)((i & 4) != 0 ? box.max.z : box.min.z),
+				};
+				*corner = solid::vec_to_box3d(home.rotation.rotate_vec3(local));
+			}
+			ShapeId hit = self.first_hit(centre, &proxy, sees);
+			if (hit.index1 != 0) return self.overlaps(course, start, "the chassis", hit, refusal);
+		}
+		foreach (c, &corner : rig.corners)
+		{
+			wheel::Def* def = &corner.wheel;
+			physics::Vec3 hub = solid::vec_to_box3d(home.rotation.rotate_vec3(def.site));
+			ShapeProxy tyre = { .points = &hub, .count = 1, .radius = def.tyre.radius - TYRE_TOUCH };
+			ShapeId hit = self.first_hit(centre, &tyre, sees);
+			if (hit.index1 != 0) return self.overlaps(course, start, string::tformat("the %s wheel", rig::CORNER_NAMES[c]), hit, refusal);
+		}
+		return true;
+	};
+}
+
+// The first shape `proxy`, about `centre`, overlaps among those `sees` names, or no shape (index 0).
+fn ShapeId Sim.first_hit(&self, physics::Vec3 centre, ShapeProxy* proxy, QueryFilter sees)
+{
 	course_world::Overlapped overlapped;
-	ShapeProxy box = { .points = &corners, .count = 8, .radius = 0.0f };
-	physics::Vec3 centre = solid::vec_to_box3d(start.position + frame::UP * stand_in.spawn_height);
-	physics::world_overlap_shape(self.world, centre, &box, solid::seeing(solid::ELEMENT | solid::TARGET), &course_world::first_shape, &overlapped);
-	if (!overlapped.found) return true;
-	ZString name = physics::body_get_name(physics::shape_get_body(overlapped.shape));
-	(void)refusal.refuse("course: %s: the stand-in's spawn volume overlaps \"%s\"", course.place(start.origin), name);
+	physics::world_overlap_shape(self.world, centre, proxy, sees, &course_world::first_shape, &overlapped);
+	return overlapped.found ? overlapped.shape : (ShapeId) { };
+}
+
+fn bool Sim.overlaps(&self, course::Course* course, course::Start* start, String what, ShapeId hit, content::Refusal* refusal)
+{
+	ZString name = physics::body_get_name(physics::shape_get_body(hit));
+	(void)refusal.refuse("course: %s: %s of the 4x4, where it spawns, overlaps \"%s\"", course.place(start.origin), what, name);
 	return false;
 }
 
@@ -128,63 +191,63 @@ fn void Sim.destroy(&self)
 	*self = { };
 }
 
-// The stand-in: a box on the start, heading the way the start does at the start's speed, that the command pushes and
-// brakes by force through its centre and that never turns. It has no friction of its own, so what it feels is the
-// command and its drag, as when it was integrated by hand.
-fn void Sim.add_stand_in(&self, course::Start* start)
-{
-	tuning::StandIn* stand_in = &self.tuning.stand_in;
-	quaternion::Quat heading = target::heading_rotation((double)start.yaw);
-	self.forward = heading.rotate_vec3(frame::FORWARD);
-	self.right = heading.rotate_vec3(frame::RIGHT);
-	pose::Transform spawn = { .position = start.position + frame::UP * stand_in.spawn_height, .rotation = heading };
-	physics::Transform placed = solid::to_box3d(spawn);
-	BodyDef def = physics::default_body_def();
-	def.body_type = BodyType.DYNAMIC;
-	def.position = placed.p;
-	def.rotation = placed.q;
-	def.linear_velocity = solid::vec_to_box3d(self.forward * start.speed);
-	def.motion_locks = { .angular_x = true, .angular_y = true, .angular_z = true };
-	BodyId body = physics::create_body(self.world, &def);
-	physics::body_set_name(body, STAND_IN_NAME.zstr_tcopy());
-	// A body the player drives is never put to sleep under a command.
-	physics::body_enable_sleep(body, false);
-	float half = stand_in.half_extent;
-	BoxHull hull = physics::make_box_hull(half, half, half);
-	ShapeDef shape_def = physics::default_shape_def();
-	shape_def.base_material.friction = 0.0f;
-	shape_def.filter.category_bits = solid::STAND_IN;
-	ShapeId shape = physics::create_hull_shape(body, &shape_def, &hull.base);
-	self.stand_in_solid = { body, shape };
-	self.stand_in_mass = physics::body_get_mass(body);
-	self.body = pose::at_rest(spawn);
-}
-
 // The length of one fixed step: the rate comes from the tuning and nowhere else.
 fn double Sim.step_seconds(&self) => 1.0 / self.tuning.step_hz;
 
-// Advances the world by one fixed step under `command`. A pedal, the lever or the steer beyond its range is its limit.
-// The stand-in has no handbrake: the vehicle's is the 4x4's. A target is set to the pose its path gives for the step
-// about to be taken, so it ends the step there; each moving body's pose is then read from the world.
+// Advances the world by one fixed step under `command`. A pedal, the lever or the steer beyond its range is its limit. A
+// reset in the command puts the car back where the start did, at rest, and the props with it, before the step is taken.
+// The car takes the command as controls, a brake from rest driving backwards (controls.c3). A target is set to the pose its
+// path gives for the step about to be taken, so it ends the step there; each moving body's pose is then read from the world.
 fn void Sim.step(&self, command::Command command)
 {
+	command::Command held = command.clamped();
+	if (held.reset)
+	{
+		// The step that puts the car back is taken with nothing asked of it, so a pedal held through the press does not kick it
+		// away from the start; the next step takes the command as it comes.
+		self.recover();
+		held = command::IDLE;
+	}
 	float dt = (float)self.step_seconds();
 	foreach (&t : self.course.targets)
 	{
 		pose::Transform next = target::pose_at(&t.path, self.tick + 1, self.tuning.step_hz);
 		physics::body_set_target_transform(t.solid.body, solid::to_box3d(next), dt, true);
 	}
-	self.push_stand_in(command.clamped(), dt);
+	self.car.apply(controls::from_command(held, self.car.speed(), self.tuning.vehicle.reverse_below));
 	world::step(self.world, &self.settings);
 	foreach (&t : self.course.targets) t.pose.advance(t.solid.transform());
 	foreach (&p : self.course.props) p.pose.advance(p.solid.transform());
-	self.body.advance(self.stand_in_solid.transform());
+	self.body.advance(chassis_transform(&self.car));
+	foreach (i, &tyre : self.car.wheels) self.wheels[i].advance(wheel_transform(tyre));
 	self.tick++;
 }
 
+// Puts the car back at its start, at rest, and every prop at its authored pose, each body's previous pose where it now is so
+// that nothing is drawn sliding from the old place. The rest of the world carries on. It is not a command's to call: the
+// command's reset does (D-YSJDWFH3TAOY6YOA).
+fn void Sim.recover(&self)
+{
+	physics::Transform placed = solid::to_box3d(self.home);
+	self.car.place(self.home.position, placed.q);
+	self.reset_props();
+	self.set_poses();
+}
+
+// Every body of the car at rest in the pose it has now: the pose a step has yet to move from.
+fn void Sim.set_poses(&self)
+{
+	self.body = pose::at_rest(chassis_transform(&self.car));
+	foreach (i, &tyre : self.car.wheels) self.wheels[i] = pose::at_rest(wheel_transform(tyre));
+}
+
+fn pose::Transform chassis_transform(car::Car* car) => solid::from_box3d(physics::body_get_transform(car.chassis));
+
+fn pose::Transform wheel_transform(wheel::Wheel* tyre) => solid::from_box3d(physics::body_get_transform(tyre.body));
+
 // Puts every prop back at its authored pose, at rest and awake, whatever it was doing, asleep included, and records that
 // pose as the one the last step ended at, so the next step is drawn from the authored pose at any alpha. The rest of the
-// world carries on from where it is. It is not a command: the input's reset calls it (D-YSJDWFH3TAOY6YOA).
+// world carries on from where it is.
 fn void Sim.reset_props(&self)
 {
 	foreach (&p : self.course.props)
@@ -200,63 +263,10 @@ fn void Sim.reset_props(&self)
 	}
 }
 
-// The command as forces through the stand-in's centre, of the mass it weighs: a push along its heading or across it
-// and, on the ground, a deceleration of the brake and the drag along its ground velocity that stops it and never
-// reverses it within a step.
-fn void Sim.push_stand_in(&self, command::Command held, float dt)
-{
-	tuning::StandIn* stand_in = &self.tuning.stand_in;
-	frame::Vec3 push = (self.forward * held.throttle + self.right * held.steer) * stand_in.push;
-	frame::Vec3 velocity = solid::vec_from_box3d(physics::body_get_linear_velocity(self.stand_in_solid.body));
-	frame::Vec3 along = { velocity.x, 0.0f, velocity.z };
-	float speed = math::sqrt(along.x * along.x + along.z * along.z);
-	if (speed > 0.0f && self.on_ground())
-	{
-		float slowing = math::min(speed / dt, stand_in.rolling_drag * speed + stand_in.brake * held.brake);
-		push -= along * (slowing / speed);
-	}
-	physics::body_apply_force_to_center(self.stand_in_solid.body, solid::vec_to_box3d(push * self.stand_in_mass), true);
-}
-
-// Whether the stand-in rests on something: one of its contacts, as Box3D has it after the last step, presses up (its
-// normal within SUPPORT_MIN_UP of up) with an impulse over zero, so a speculative point that has yet to touch is no
-// support. The reading is the last step's: it lags a landing or a take-off by a step. Where it touches is the world's to say, whatever the footprint, a lip
-// or a slope's uphill edge, and a wall beside it gives no support.
-fn bool Sim.on_ground(&self)
-{
-	BodyId body = self.stand_in_solid.body;
-	ShapeId own = self.stand_in_solid.shape;
-	CInt capacity = physics::body_get_contact_capacity(body);
-	if (capacity <= 0) return false;
-	@pool()
-	{
-		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
-		CInt count = physics::body_get_contact_data(body, contacts.ptr, capacity);
-		for (CInt c = 0; c < count; c++)
-		{
-			ContactData* contact = &contacts[c];
-			// The manifold's normal runs from shape A to shape B: up from the ground is with it when the stand-in is B.
-			float sign = contact.shape_id_a.index1 == own.index1 ? -1.0f : 1.0f;
-			for (CInt m = 0; m < contact.manifold_count; m++)
-			{
-				Manifold* manifold = &contact.manifolds[m];
-				if (sign * manifold.normal.y < SUPPORT_MIN_UP) continue;
-				for (int p = 0; p < manifold.point_count; p++)
-				{
-					// A point inside Box3D's speculative margin is in the manifold before it touches; it holds the body up
-					// only when the solver pressed on it (its total normal impulse, which is over zero then).
-					if (manifold.points[p].total_normal_impulse > 0.0f) return true;
-				}
-			}
-		}
-		return false;
-	};
-}
-
-// The ground speed of the stand-in, in m/s: what the input side scales a held key's steering by.
+// The ground speed of the chassis, in m/s: what the input side scales a held key's steering by.
 fn float Sim.speed(&self)
 {
-	physics::Vec3 velocity = physics::body_get_linear_velocity(self.stand_in_solid.body);
+	physics::Vec3 velocity = physics::body_get_linear_velocity(self.car.chassis);
 	return math::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
 }
 

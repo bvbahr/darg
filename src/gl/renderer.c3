@@ -136,8 +136,6 @@ struct Renderer
 	int u_log_far;
 	List{GpuMesh} meshes;
 	List{mesh::Bounds} bounds;
-	// The unit cube, uploaded at init: the stand-in body is a placement of it.
-	usz cube;
 }
 
 faultdef SHADER_REFUSED, PROGRAM_REFUSED;
@@ -173,8 +171,10 @@ fn void? Renderer.init(&self)
 	gl::enable(gl::GL_DEPTH_TEST);
 	gl::enable(gl::GL_CULL_FACE);
 	gl::blendFunc(gl::GL_SRC_ALPHA, gl::GL_ONE_MINUS_SRC_ALPHA);
-	mesh::Mesh cube = mesh::unit_cube();
-	self.cube = self.upload(&cube);
+	// The lists are the heap's from the start: a list left empty takes the temporary allocator at its first push, whichever
+	// `@pool` that falls in, and would be freed with it.
+	self.meshes.init(mem);
+	self.bounds.init(mem);
 }
 
 fn uint? compile(uint kind, String source)

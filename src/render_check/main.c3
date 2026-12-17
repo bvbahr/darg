@@ -25,6 +25,7 @@ import darg::render_check::world;
 import darg::sim::course;
 import darg::sim::frame;
 import darg::sim::pose;
+import darg::sim::sim;
 import darg::sim::tuning;
 import darg::view::camera;
 import darg::view::look;
@@ -93,6 +94,10 @@ fn int main(String[] args)
 	course::Course proving_ground;
 	defer proving_ground.free();
 	if (!files::load_content(content, &tuning, &look, &proving_ground)) return 1;
+	files::Car car;
+	if (!files::load_car(content, &tuning, mem, &car)) return 1;
+	defer car.free(mem);
+	sim::CarSource source = car.source();
 
 	context::Context context;
 	defer context.close();
@@ -117,14 +122,14 @@ fn int main(String[] args)
 	world::World built;
 	if (taking_shots)
 	{
-		if (!built.open(&renderer, &tuning, &proving_ground)) return 1;
+		if (!built.open(&renderer, &tuning, &proving_ground, &source)) return 1;
 		defer built.close();
 		return shots::take(&renderer, &built, &tuning, &look, &proving_ground, shots_directory, width, height) ? 0 : 1;
 	}
 	bool passed = panes(&renderer, width, height);
 	passed &= depth::check(&renderer, &look.free_camera, proving_ground.manifest.camera.position, width, height);
 	passed &= grid::check(&renderer, width, height);
-	if (!built.open(&renderer, &tuning, &proving_ground)) return 1;
+	if (!built.open(&renderer, &tuning, &proving_ground, &source)) return 1;
 	defer built.close();
 	passed &= props::check(&renderer, &built, &tuning, &look, width, height);
 	if (!passed) io::eprintfn("render-check: the frame is not what the render contract gives");

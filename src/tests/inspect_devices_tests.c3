@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // Which keys, buttons and sticks make each reading of the free camera (src/input/inspect_devices.c3), and Tab's switch
-// between driving the stand-in and flying the free camera (src/input/view_mode.c3), without a window: the app reads the
+// between driving the 4x4 and flying the free camera (src/input/view_mode.c3), without a window: the app reads the
 // devices into a `State`, and what is made of it is held here. A key is named by what it does and nothing else of it is
 // tested, so a key moved to another reading is seen.
 module darg::tests::inspect_devices_tests;
@@ -282,7 +282,7 @@ fn void presses_between_two_polls_are_counted_not_merged() @test
 	assert(command.follow == 3, "three presses of T ask for %d targets along", command.follow);
 }
 
-// A steering key held while inspecting flies the camera and does not steer the stand-in: D is held for a second at 60
+// A steering key held while inspecting flies the camera and does not steer the car: D is held for a second at 60
 // frames a second in inspect mode, let go, and Tab pressed; the first driving frame, with no key held, steers nothing.
 // The driving bindings carry a steer from frame to frame, so it is not enough that the command is thrown away: they must
 // not be run at all.
@@ -294,7 +294,7 @@ fn void a_key_held_while_inspecting_does_not_steer_the_first_driving_frame() @te
 	for (int i = 0; i < 60; i++)
 	{
 		command::Command thrown = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
-		assert(thrown.steer == 0.0f, "inspecting steered the stand-in");
+		assert(thrown.steer == 0.0f, "inspecting steered the car");
 	}
 	mode = mode.after(1);
 	assert(mode == Mode.DRIVE);
@@ -317,13 +317,13 @@ fn void steering_does_not_survive_an_inspection() @test
 	assert(locked.steer > 0.9f, "driving with D held reaches %g, not nearly full lock", locked.steer);
 	mode = mode.after(1);
 	assert(mode == Mode.INSPECT);
-	for (int i = 0; i < 300; i++) assert(mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f).steer == 0.0f, "inspecting steered the stand-in");
+	for (int i = 0; i < 300; i++) assert(mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f).steer == 0.0f, "inspecting steered the car");
 	mode = mode.after(1);
 	command::Command back = mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
 	assert(back.steer == 0.0f, "the first driving frame after an inspection steers %g with no key held", back.steer);
 }
 
-// The same keys fly the camera and drive the stand-in, so a key is only one of the two: inspecting leaves the simulation
+// The same keys fly the camera and drive the 4x4, so a key is only one of the two: inspecting leaves the simulation
 // idle, and driving leaves the camera idle.
 fn void a_key_drives_or_flies_and_never_both() @test
 {
