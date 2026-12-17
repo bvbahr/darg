@@ -5,16 +5,16 @@ import "std/vecmath"
 import "content/reader"
 
 // The longest an id may be, in bytes.
-let ID_LONGEST = 40
+pub let ID_LONGEST = 40
 
 // The bytes a copy's number adds to an id: an underscore and up to three digits.
-let COPY_SUFFIX = 4
+pub let COPY_SUFFIX = 4
 
 // The longest a `note` may be, and the longest a course name, in bytes.
 let NOTE_LONGEST = 80
 
 // How many copies `repeat` may make, which the ids numbered from 1 in two digits have room for and no more.
-let REPEAT_MOST = 200
+pub let REPEAT_MOST = 200
 
 // The fastest a start, or a target on its way, may go, in m/s.
 let SPEED_MOST = 60.0
@@ -25,7 +25,7 @@ let SPEED_MOST = 60.0
 let SPEED_LEAST = 0.1
 
 // The most waypoints a target may have.
-let WAYPOINTS_MOST = 64
+pub let WAYPOINTS_MOST = 64
 
 // Reads the text of the part document `file`, or says which key is wrong.
 pub fn Part.parse(allocator: *mut mem::Allocator, file: Str, text: Str) -> Part | CourseError {

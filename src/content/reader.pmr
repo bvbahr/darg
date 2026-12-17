@@ -34,7 +34,7 @@ pub let DOCUMENT_MOST = 65536
 // most. A JSON value takes at least two bytes of text, itself and a separator, and the densest document, an
 // array of one-digit numbers, takes 84 bytes for each byte of it; the tests hold every loader to this on the
 // densest shapes at DOCUMENT_MOST.
-let READ_PER_BYTE = 128
+pub let READ_PER_BYTE = 128
 
 // The bytes a loader's parse of a document of up to DOCUMENT_MOST bytes takes of its allocator at most.
 pub fn read_bytes() -> int {

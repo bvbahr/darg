@@ -2,12 +2,13 @@
 // reads text; this one finds it, through the tuning source, so a part the override changes (course/surfaces.json) is
 // read as the override leaves it.
 import "content/course"
+import "content/reader"
 import "loader/documents"
 import "loader/tuning_source"
 
 // Why a course could not be loaded: it was refused as content, a file was too long, or the override could not be laid on
 // a part.
-pub error CourseLoadError = course::CourseError | documents::TooLong | tuning_source::NotJson | tuning_source::OverrideRefused | NoSurfaces
+pub error CourseLoadError = course::CourseError | documents::TooLong | tuning_source::NotJson | tuning_source::OverrideRefused | NoSurfaces | CourseTooBig
 
 // The part that holds the course's surfaces, which an override names as course/surfaces.json.
 pub let SURFACES_PART = "surfaces.json"
@@ -22,11 +23,96 @@ pub #impl(core::fmt) fn format(err: NoSurfaces, w: *mut string::Writer) {
     write(mut w, "course/course.json: parts [${err.parts}] do not name ${SURFACES_PART}, the document the surfaces are tuned in")
 }
 
-// The bytes loading the shipped course takes, measured, not bounded: what a course's parts assemble to grows with
-// its repeats and its hulls. The shipped course takes 1.3 MB, and its test loads it in these. A course past it loads all
-// the same, in the generation's arena, which the course format bounds well within: the load has no limit of its own
-// (D-QCF22HR2Z5LSFFAQ).
+// The bytes loading the shipped course takes, measured: what a course's parts assemble to grows with its repeats and its
+// hulls. The shipped course takes 1.3 MB, and its test loads it in these. It is a measure, not what a course may take:
+// that is LOAD_MOST.
 pub let LOAD_BYTES = 4 * mem::MB
+
+// The most bytes the load of a course may be estimated to take (Held.bytes), which the load holds it to after each part
+// it reads: a course asking more is refused naming this (CourseTooBig). The format's own limits allow far more (32 parts
+// of 64 KB, each with 2000 elements, 2000 markers and more), and a generation's arena is sized for this and the one part
+// that can take the load past it (most_bytes), so a course cannot take more of the arena than that. The figure is a
+// budget of address space, which costs nothing until it is used, and not a measure: the estimate is far above what a load
+// takes (D-QCF22HR2Z5LSFFAQ).
+pub let LOAD_MOST = 256 * mem::MB
+
+// What the parts of a course read so far hold: the text of their documents and the records they made, copies counted.
+pub struct Held {
+    pub parts:     int,
+    pub text:      int,
+    pub materials: int,
+    pub elements:  int,
+    pub markers:   int,
+    pub starts:    int,
+    pub targets:   int,
+    pub waypoints: int,
+}
+
+// A growing array leaves its smaller buffers behind in an arena, so it takes at most twice the one it ends as, which
+// is itself at most twice its length: a record is held four times as an array of a part and four times as an array of
+// the course. A record's id is a text that fmt grows by doubling, past an alignment; the ids of the bodies are keys of a
+// map that grows likewise, each key with its origin.
+let GROWTH     = 8
+let ALIGN_MOST = 64
+let ID_BYTES   = 4 * (course::ID_LONGEST + course::COPY_SUFFIX + ALIGN_MOST)
+let NAME_BYTES = 4 * (#sizeof(Str) + #sizeof(course::Origin) + ALIGN_MOST)
+
+// The bytes a document is held in beside the text and its parse: the path it is read under, which fmt grows.
+let PART_BYTES = 4 * 256
+
+// What reading the document `text` of a part adds to what is held, and the records of `part` it made.
+fn Held.with(held: Held, part: course::Part, text: int) -> Held {
+    let mut waypoints = held.waypoints
+    for target in part.targets {
+        set waypoints += target.waypoints.len()
+    }
+    return Held(
+        parts     = held.parts + 1,
+        text      = held.text + text,
+        materials = held.materials + part.materials.len(),
+        elements  = held.elements + part.elements.len(),
+        markers   = held.markers + part.markers.len(),
+        starts    = held.starts + part.starts.len(),
+        targets   = held.targets + part.targets.len(),
+        waypoints = waypoints,
+    )
+}
+
+// At most the bytes loading what is held takes: each document's text, its read through the source with an override (as
+// many as content_files::bytes counts, four of the parse a byte takes at most), and the points of a hull, which a byte
+// of text cannot hold more than one of; and the records, each held GROWTH times with its id and its key.
+pub fn bytes(held: Held) -> int {
+    let documents = (held.parts * PART_BYTES) + (held.text * (1 + (4 * reader::READ_PER_BYTE) + (3 * #sizeof(f32))))
+    let bodies    = (held.elements * #sizeof(course::Element)) + (held.markers * #sizeof(course::Marker)) + (held.targets * #sizeof(course::Target))
+    let kept      = (GROWTH * (bodies + (held.materials * #sizeof(course::Material)) + (held.starts * #sizeof(course::Start))))
+    let named = (held.materials + held.elements + held.markers + held.starts + held.targets) * (ID_BYTES + NAME_BYTES)
+    return documents + kept + named + (4 * held.waypoints * #sizeof(course::Waypoint))
+}
+
+// What one part may add at most, by the format's own limits: a document of the most bytes, and of every kind of record
+// the most a part may have, every target with the most waypoints.
+pub fn Held.of_most_part() -> Held {
+    let most = course::MAX_ELEMENTS
+    return Held(parts = 1, text = reader::DOCUMENT_MOST + 1, materials = most, elements = most, markers = most, starts = most, targets = most, waypoints = most * course::WAYPOINTS_MOST)
+}
+
+// The bytes a generation keeps for the load of a course: what it may be estimated to take, and the part that can take it
+// past, which is read before the load can see it does.
+pub fn most_bytes() -> int {
+    return LOAD_MOST + bytes(Held.of_most_part())
+}
+
+// A course whose parts, as far as they have been read, take more to load than the load keeps (LOAD_MOST): the load stops
+// at the part that took it past, before any of them is assembled or built.
+pub error CourseTooBig {
+    part:  Str,   // the part that took the load past it
+    needs: int,   // the most bytes that loading the parts read so far takes
+    most:  int,
+}
+
+pub #impl(core::fmt) fn format(err: CourseTooBig, w: *mut string::Writer) {
+    write(mut w, "course: reading ${err.part} brings the course's parts to ${err.needs} bytes of load at most, more than the ${err.most} a course may take (course_files::LOAD_MOST): shorten the parts' text or the records and repeats they make")
+}
 
 // The course's folder in the content folder.
 pub let COURSE_FOLDER = "course"
@@ -35,7 +121,8 @@ pub let COURSE_FOLDER = "course"
 // the free camera, held to `pitch_limit_deg`, can have. A file that cannot be read is refused naming it, as the
 // content's own refusals do.
 pub fn load_course(allocator: *mut mem::Allocator, source: *tuning_source::Source, pitch_limit_deg: f32) -> course::Course | CourseLoadError {
-    let root = course::Root.parse(mut allocator, read_in(source, mut allocator, course::ROOT_FILE) orelse return) orelse return
+    let root_text = read_in(source, mut allocator, course::ROOT_FILE) orelse return
+    let root      = course::Root.parse(mut allocator, root_text)      orelse return
     if root.parts.index_of_where({ named => named == SURFACES_PART }) == none {
         let mut named = ""
         for part in root.parts {
@@ -44,8 +131,14 @@ pub fn load_course(allocator: *mut mem::Allocator, source: *tuning_source::Sourc
         return NoSurfaces(parts = named)
     }
     let mut parts = Array[course::Part].with_cap(mut allocator, root.parts.len())
+    let mut held  = Held(parts = 1, text = root_text.len(), materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0)
     for file in root.parts {
-        let part = course::Part.parse(mut allocator, file, read_in(source, mut allocator, file) orelse return) orelse return
+        let text = read_in(source, mut allocator, file)          orelse return
+        let part = course::Part.parse(mut allocator, file, text) orelse return
+        set held = Held.with(held, part, text.len())
+        if bytes(held) > LOAD_MOST {
+            return CourseTooBig(part = file, needs = bytes(held), most = LOAD_MOST)
+        }
         mut parts.push(mut allocator, part)
     }
     let whole = course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse return

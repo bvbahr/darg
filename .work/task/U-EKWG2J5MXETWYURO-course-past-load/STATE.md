@@ -36,16 +36,29 @@ Found in world-arenas (U-YMEUR454W3L6Z5UU); D-OUFCTJOUZQIQNL2Z is the world's si
 
 
 ## Next
-Review of the three tests and D-QCF22HR2Z5LSFFAQ, then finalize.
+Review round 2, then finalize.
 
 ## Evidence
-- A test shows what a course past LOAD_BYTES does, at start and on a reload: src/assets/course_load_test.pmr. A course of two more parts (4132 elements) needs more than LOAD_BYTES to load and opens at start and on a reload; the most parts the format allows (24 more, 48132 elements) loads in about 50 MB, held to a quarter of generation_bytes (about 307 MB), and its world asks 22 MB of the 16 MB kept, so start and reload alike are refused "the course's world and the rig need N bytes, more than the 16777216 the program keeps for a generation's world, a limit of the program (session::WORLD_MOST) ...", the reload leaving world, ticks and the car's pose as they were.
-- Decided and recorded: D-QCF22HR2Z5LSFFAQ, no limit of its own.
-- mise run check clean; mise run test 960 passed, 0 failed; mise run fmt run. No smoke: nothing drawn or read at start changed.
+Round 1 found that round 0's claim, no course the format allows can fill the arena, rested on one fixture. It is withdrawn: the load now refuses at an estimate of its own (D-QCF22HR2Z5LSFFAQ).
+
+What would disprove each claim, written before measuring:
+- The estimate (course_files::bytes) bounds a load: a legal course whose load peak is above it.
+- The guard keeps a load within the arena (most_bytes): a course whose load, run in an arena of exactly most_bytes(), panics for room, or is not refused at the part that passes LOAD_MOST.
+- The part budget: a rise of a format limit that leaves most_part's estimate under the budget.
+
+Derivations (no figure taken from a measurement): parse and read text through the source with an override, 4 reads of reader::READ_PER_BYTE a byte (as content_files::bytes counts), plus a Vec3 a byte for hull points; each record 8 times its sizeof (a growing array keeps at most twice its end, which is at most twice its length; once in the part, once in the course) plus an id and a map key and origin, quadrupled for fmt's and the map's growth; waypoints 4 times their size. Worst part: Held.of_most_part, from the document limit and MAX_ELEMENTS, WAYPOINTS_MOST. LOAD_MOST 256 MB and the part budget 96 MB are agreed budgets of address space, not measures; the owner's to judge.
+
+Tests: src/loader/course_files_test.pmr (estimate against the load of the most elements, the most elements and markers, and documents filled with records, from format constants in src/loader/oversize_fixture.pmr; a refusal in an arena of exactly most_bytes(); the part budget) and src/assets/session_test.pmr (past LOAD_BYTES opens at start and on a reload; world refusal and load refusal, each at start and on a reload that follows driving, compared with the whole `same`, wheel poses included). Measured examples, not guarantees: 48132 elements took 47 MB of 138 MB estimated; with 48225 markers 98 of 240; records-filled documents 7 of 191.
+
+Mutations, each put in, the named assertion seen to fail, and taken out:
+- bytes() leaving the records out: test_the_estimate_holds_for_a_course_of_the_most_elements_and_markers_the_format_allows failed, "loading took 97590432 bytes, more than the 72122579 the estimate says".
+- the guard raised tenfold: test_a_course_that_takes_the_load_past_what_a_course_may_is_refused_naming_the_limit_within_its_arena failed, "a course of parts of the most text was loaded", and the session test of the load refusal failed on the refusal text it expected.
+- reader::DOCUMENT_MOST x4: test_the_part_that_can_take_the_load_past_its_limit_is_within_its_budget failed, "the format's limits let a part take 162683149 bytes" over 100663296. (MAX_ELEMENTS x2 and WAYPOINTS_MOST x10 do not: the text's parse dominates the part's bound, which is why the budget is held on the document limit.)
+Run: mise run check clean; mise run test 965 passed, 0 failed; fmt run. The vehicle sources were fetched in this run: no "skipped" line was printed, so the three integration tests ran. No smoke: nothing drawn or read at start changed.
 
 ## Harvest
-- [ ] learning: loaded in an arena of LOAD_BYTES, a course past it is refused as "course: big4.json: json is not JSON: JSON does not fit in the allocator at byte 0", naming no limit; a fixture arena smaller than the course panics "allocation of N bytes failed: course is full". Only tests load in a bounded arena.
-- [ ] learning: paving_bytes is quadratic in the course's pavable slabs: 16000 spaced slabs take about 20 s to ask world_fits, 48000 over 3 minutes, before the course is refused; tall boxes (not pavable) keep it fast.
+- [ ] backlog: B-A6H54NXFT2Z7OUNJ, world_fits is quadratic in a course's pavable slabs (recorded).
+- [ ] learning: loaded in an arena of LOAD_BYTES, a course past it is refused as "json is not JSON: JSON does not fit in the allocator at byte 0", naming no limit, and a fixture arena smaller than the course panics "allocation of N bytes failed: course is full"; the load's own limit now keeps the game out of both (not asserted).
 
 ## Log
 - 2026-12-17 initialized

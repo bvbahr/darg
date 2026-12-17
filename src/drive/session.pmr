@@ -108,7 +108,7 @@ let BOUND_MOST = mem::MB
 // The bytes a generation takes at most from the content folder `folder`: the documents, the override and the course
 // laid on them, the names, and the world.
 pub fn generation_bytes(folder: Str) -> int {
-    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::LOAD_BYTES + BOUND_MOST + WORLD_MOST
+    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes() + BOUND_MOST + WORLD_MOST
 }
 
 // The bytes the world of `course` and the rig take of a generation, at most.

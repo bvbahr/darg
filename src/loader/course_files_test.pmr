@@ -1,6 +1,7 @@
 import "std/os"
 import "std/vecmath"
 import "content/course"
+import "loader/oversize_fixture"
 import "loader/override_fixture"
 
 // The free camera's own limit, which the shipped course has to home inside.
@@ -17,6 +18,83 @@ let PITCH_LIMIT = 85.0
     assert(loaded.elements.len() >= 100 and loaded.elements.len() <= 400)
     assert(loaded.starts.len() > 30)
     assert(loaded.targets.len() == 3)
+}
+
+// What the load of a course takes of an arena that has room for any, against what the estimate that bounds it
+// (Held.bytes) says of what the load read. The estimate is derived from the format's limits and the sizes of the records,
+// and what disproves it is a course whose load takes more than it says.
+#alloc fn load_against_estimate(kind: oversize_fixture::Kind, extra: int, name: Str) -> Str {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = oversize_fixture::made(&mut scratch, name, kind, extra)
+    let text   = oversize_fixture::text_bytes(&mut scratch, folder)
+    let mut arena     = #alloc mem::Arena.create(2048 * mem::MB, name = "course")
+    let mut allocator = mut arena.allocator()
+    let loaded = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        panic("${name}: ${err}")
+    }
+    let mut waypoints = 0
+    for target in loaded.targets {
+        set waypoints += target.waypoints.len()
+    }
+    let held = Held(
+        parts     = oversize_fixture::SHIPPED + extra + 1,
+        text      = text,
+        materials = loaded.materials.len(),
+        elements  = loaded.elements.len(),
+        markers   = loaded.markers.len(),
+        starts    = loaded.starts.len(),
+        targets   = loaded.targets.len(),
+        waypoints = waypoints,
+    )
+    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    let peak = arena.usage().peak
+    assert(peak <= bytes(held), "${name}: loading took ${peak} bytes, more than the ${bytes(held)} the estimate says")
+    return fmt(&mut scratch, "${name}: ${loaded.elements.len()} elements, ${loaded.markers.len()} markers, ${held.text} bytes of text, took ${peak} of ${bytes(held)} estimated")
+}
+
+#alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_the_format_allows() {
+    println(#alloc load_against_estimate(oversize_fixture::Kind.Elements, course::PARTS_MOST - oversize_fixture::SHIPPED, "elements"))
+}
+
+#alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_and_markers_the_format_allows() {
+    println(#alloc load_against_estimate(oversize_fixture::Kind.ElementsAndMarkers, course::PARTS_MOST - oversize_fixture::SHIPPED, "markers"))
+}
+
+#alloc fn test_the_estimate_holds_for_a_course_of_documents_filled_with_every_other_kind_of_record() {
+    println(#alloc load_against_estimate(oversize_fixture::Kind.Records, 5, "records"))
+}
+
+// A course whose parts take the load past LOAD_MOST is refused at the part that does, naming the limit and the part, and
+// the load does not leave its arena: it is made as the generation keeps it for the course, which holds what a course may
+// take and the part that takes it past. Nothing is assembled or built.
+#alloc fn test_a_course_that_takes_the_load_past_what_a_course_may_is_refused_naming_the_limit_within_its_arena() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = oversize_fixture::made(&mut scratch, "toobig", oversize_fixture::Kind.Records, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let mut arena     = #alloc mem::Arena.create(most_bytes(), name = "course")
+    let mut allocator = mut arena.allocator()
+    let _ = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        let said = fmt(&mut scratch, "${err}")
+        os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+        assert(err as CourseTooBig, said)
+        assert(said.contains("(course_files::LOAD_MOST)") and said.contains(fmt(&mut scratch, "more than the ${LOAD_MOST} a course may take")), said)
+        assert(said.starts_with("course: reading big"), said)
+        assert(arena.usage().peak <= most_bytes())
+        return
+    }
+    panic("a course of parts of the most text was loaded")
+}
+
+// The arena a generation keeps for the course is what the load may be estimated to take, LOAD_MOST, and one part past it,
+// which the format's limits make as large as they allow. The part is held to an agreed budget of address space, which costs
+// nothing until it is used: a change to the format's limits that makes a part able to take more is a decision, and fails here.
+let PART_ARENA_BUDGET = 96 * mem::MB
+
+fn test_the_part_that_can_take_the_load_past_its_limit_is_within_its_budget() {
+    let part = bytes(Held.of_most_part())
+    assert(part <= PART_ARENA_BUDGET, "the format's limits let a part take ${part} bytes")
+    assert(most_bytes() == LOAD_MOST + part)
 }
 
 // The rubble's rocks are laid so their highest point, as turned, stands 0.05 to 0.20 m above the ground: low
