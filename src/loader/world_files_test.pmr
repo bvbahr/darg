@@ -1064,8 +1064,9 @@ let JUMPS: [2]Jump = [
 
 // How far a figure may be from its pin, in the unit of the figure: the solver is deterministic, so a phase does what it
 // did, and the tolerance is only the float noise a rebuild of one toolchain carries: a millimetre for the crest, a
-// centimetre a second for the climb, 5 mm for the apex and 2 cm for the landing, which is below the 2.5 cm that the
-// three table-end landings of j1 are apart and a thirtieth of a step's travel (0.393 m at j1's 23.6 m/s, 0.463 m at j2's 27.8 m/s) at the control rate.
+// centimetre a second for the climb, 5 mm for the apex and 2 cm for the landing, which is below the 21.8 to 25.8 mm
+// that the three table-end landings of j1 are apart, and about a twentieth of a step's travel at the control rate (0.393 m
+// at j1's 23.6 m/s, 0.463 m at j2's 27.8 m/s).
 let CREST_PIN: f32   = 0.001
 let CLIMB_PIN: f32   = 0.01
 let APEX_PIN: f32    = 0.005

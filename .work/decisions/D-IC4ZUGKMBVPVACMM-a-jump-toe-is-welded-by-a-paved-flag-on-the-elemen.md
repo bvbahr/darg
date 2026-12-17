@@ -22,5 +22,6 @@ Paving every ramp whose toe meets a flat slab would pull about 40 other crossing
 ## Consequences
 - A marked shape that cannot be paved (turned, not a box or a ramp, or meeting no slab of its height along a wheel's width) is refused when the course is built, naming the element and the key; a test checks each refusal. A test checks that the shipped course marks four elements and paves each, not which four.
 - Ramps that meet each other along an edge or at a corner must rise alike: the build refuses a pair whose laid heights differ there, naming both.
+- The change makes three welded regions (j1's approach with its kicker, j1's landing with its table and downramp, j2's approach with its kicker); j2's separate landing stays a box.
 - The jumps collide as mesh triangles, so a ball flies differently off a paved kicker than off its hull, and the shipped j1 ball that grazed the table's end now clears it in one start phase; a regression test pins the launch and landing of each kicker, each phase on its own.
 - The mesh's perimeter is a wall, or a curb of 20 to 100 mm down to the dirt base (20 mm on the approaches and landing, up to 100 mm on the low part of a ramp's side), the step the boxes had, 8 m from the toes' centreline, under the 9.233 m lead. A test rolls a ball off each of the 15 curbs and compares it with the box's; the figures are in the task's Evidence.
