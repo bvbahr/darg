@@ -33,6 +33,7 @@ fn run() {
     drives_no_way_against_its_gear(r);
     freezes_the_shift_state_under_an_inhibit(r);
     leaves_reverse_in_first(r);
+    leaves_reverse_without_a_shift_where_the_rule_has_no_gear(r);
     holds_a_downshift_after_an_upshift(r);
     bounds_the_wheelspin_veto(r);
     refuses_a_downshift_into_an_over_rev(r);
@@ -143,11 +144,34 @@ fn leaves_reverse_in_first(r: rig::Rig) {
     harness::check("G2: a positive one leaves it for 1st, with no shift pending", box.gear == 0 && !gearbox::open(box) && box.downshift_hold == 0.0);
 
     var fast = box_in(r, gearbox::REVERSE);
-    let backwards = road(20.0, 20.0);
+    var backwards = road(20.0, 20.0);
+    backwards.output = -backwards.output;
+    backwards.shaft = -backwards.shaft;
+    backwards.tread = -backwards.tread;
     gearbox::advance(fast, r.drive, r.anti_hunting, 0.0, backwards, DT);
     harness::check("reverse: leaving it at speed takes the gear the rule gives there, past 1st",
                    fast.gear > 0 && engine::turning(r.drive.ratios[fast.gear], backwards.output) <= r.drive.redline);
     harness::check("reverse: and it is no shift, the clutch staying closed and no hold set", !gearbox::open(fast) && fast.downshift_hold == 0.0);
+}
+
+// Valid ratios can leave the off-throttle rule with no gear to rest in: at 60 rad/s the output turns [10, 1] at
+// 5730 rpm (over a 5200 redline, so it asks for the 2nd) and 573 (under a 1000 idle, so it asks for the 1st). Leaving
+// reverse there still opens no clutch.
+fn leaves_reverse_without_a_shift_where_the_rule_has_no_gear(r: rig::Rig) {
+    var d = r.drive;
+    d.idle = 1000.0;
+    d.redline = 5200.0;
+    d.ratios = [];
+    d.ratios.push(10.0);
+    d.ratios.push(1.0);
+    var box = gearbox::start(d);
+    box.gear = gearbox::REVERSE;
+    var at = road(0.0, 0.0);
+    at.output = -60.0;
+    at.shaft = -60.0;
+    gearbox::advance(box, d, r.anti_hunting, 0.0, at, DT);
+    harness::check("reverse: leaving it where the rule has no gear to rest in picks a forward gear", box.gear >= 0);
+    harness::check("reverse: and starts no shift, the clutch closed", !gearbox::open(box) && box.downshift_hold == 0.0);
 }
 
 // Full throttle at a speed where 2nd pulls harder than 3rd: the downshift waits out the hold after an upshift.

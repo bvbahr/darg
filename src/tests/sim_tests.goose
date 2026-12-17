@@ -71,6 +71,7 @@ fn run() {
     leaves_reverse_on_release_or_throttle(t, c, start);
     brakes_again_while_rolling_backwards(t, c, start);
     reverses_again_on_a_reset_with_the_brake_held(t, c, start);
+    keeps_reverse_under_the_handbrake(t, c, start);
     out_of_range_commands_are_clamped(t, c, start);
     same_commands_give_the_same_world(t, c, start);
     poses_follow_steps(t, c, start);
@@ -271,32 +272,57 @@ fn reverses_from_rest_and_keeps_reversing(t: tuning::Tuning, c: const course::Co
     hold(s, FULL_BRAKE, 2 * t.step_hz);
     let earlier = car::speed(s.car);
     hold(s, FULL_BRAKE, t.step_hz);
-    harness::measure("reverse: forward speed 2 s and 3 s into the held brake, m/s", earlier);
+    harness::measure("reverse: forward speed 2 s into the held brake, m/s", earlier);
+    harness::measure("reverse: forward speed 3 s into the held brake, m/s", car::speed(s.car));
     harness::check("reverse: the held brake takes the car backwards past the reversing speed", car::speed(s.car) < -2.0 * t.vehicle.reverse_below);
     harness::check("reverse: and it is still speeding up backwards a second later, not hovering", car::speed(s.car) < earlier - 0.1);
     harness::check("reverse: the latch is set and the box is in reverse", s.reversing && driving_backwards(s));
 }
 
 // A car spinning at road speed passes through zero forward speed under the brake; it is not slow over the
-// ground, so it brakes and does not reverse.
+// ground, so it brakes and does not reverse. The spin is the velocity turned through half a turn about the car
+// at 8 m/s, each step's start set so, with the brake held throughout.
 fn does_not_reverse_through_a_spin(t: tuning::Tuning, c: const course::Course&, start: i64) {
     var s = create(t, c, start);
     defer sim::destroy(s);
-    set_moving(s, float3 { 8.0, 0.0, 0.0 });
+    let forward = along_forward(s, 1.0);
+    let side = cross(forward, frame::UP);
+    let steps = t.step_hz / 2;
     var reversed = false;
-    var slowest = car::planar_speed(s.car);
-    for _ in t.step_hz / 6 {
-        reversed = reversed || s.reversing || driving_backwards(s);
+    var slowest = 8.0;
+    var most_forward:  f32 = 0.0;
+    var most_backward: f32 = 0.0;
+    for i in steps {
+        let turn = 3.14159265 * i / ((steps - 1) as f32);
+        set_moving(s, forward * (8.0 * cos(turn)) + side * (8.0 * sin(turn)));
+        most_forward = max(most_forward, car::speed(s.car));
+        most_backward = min(most_backward, car::speed(s.car));
         slowest = min(slowest, car::planar_speed(s.car));
         sim::step(s, FULL_BRAKE);
+        reversed = reversed || s.reversing || driving_backwards(s);
     }
-    harness::check("spin: the planar speed stays at or above the reversing speed throughout", slowest >= t.vehicle.reverse_below);
-    harness::check("spin: the forward speed stays under the reversing speed while the planar one is over it", abs(car::speed(s.car)) < t.vehicle.reverse_below);
-    harness::check("spin: the brake held with the car sliding at 8 m/s engages no reverse on any step", !reversed && !s.reversing && !driving_backwards(s));
+    harness::measure("spin: the most forward speed of the half turn, m/s", most_forward);
+    harness::measure("spin: its most backward, m/s", most_backward);
+    harness::check("spin: the forward speed crosses zero, from over to under the reversing speed", most_forward > t.vehicle.reverse_below && most_backward < -t.vehicle.reverse_below);
+    harness::check("spin: the planar speed starts every step at or above the reversing speed", slowest >= t.vehicle.reverse_below);
+    harness::check("spin: the brake held through it engages no reverse on any step", !reversed && !s.reversing && !driving_backwards(s));
+}
+
+// The step the car's entry into reverse comes on: braking to rest from `speed` forward, the
+// step (counting from 1) the latch first sets on, or 0 if it never does.
+fn entry_step(t: tuning::Tuning, c: const course::Course&, start: i64, speed: f32) -> i64 {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    set_moving(s, along_forward(s, speed));
+    for i in 2 * t.step_hz {
+        sim::step(s, FULL_BRAKE);
+        if s.reversing { return i + 1; }
+    }
+    return 0;
 }
 
 // Braking to rest enters reverse on the step the planar speed starts under the reversing speed, with no
-// sustained rest, and not a step before.
+// sustained rest, and not a step before; the same whether the steps come one at a time or inside a frame.
 fn enters_reverse_on_the_step_under_the_threshold(t: tuning::Tuning, c: const course::Course&, start: i64) {
     var s = create(t, c, start);
     defer sim::destroy(s);
@@ -317,6 +343,29 @@ fn enters_reverse_on_the_step_under_the_threshold(t: tuning::Tuning, c: const co
     harness::check("entry: no step before it began under the reversing speed", !early);
     harness::check("entry: braking from 3 m/s enters reverse", entered);
     harness::check("entry: and goes on to roll backwards", car::speed(s.car) < 0.0);
+
+    let entry = entry_step(t, c, start, 3.0);
+    var frame = 0;
+    for f in 3..9 {
+        if frame == 0 && (entry - 1) % f > 0 && (entry - 1) % f < f - 1 { frame = f; }
+    }
+    harness::check("entry: some frame of 3 to 8 steps holds the entry strictly inside it", frame > 0);
+    let frames = entry / frame + 1;
+    var single = create(t, c, start);
+    defer sim::destroy(single);
+    var framed = create(t, c, start);
+    defer sim::destroy(framed);
+    set_moving(single, along_forward(single, 3.0));
+    set_moving(framed, along_forward(framed, 3.0));
+    var held = host::held();
+    var agrees = true;
+    for _ in frames {
+        for _ in frame { sim::step(single, FULL_BRAKE); }
+        host::run(framed, held, FULL_BRAKE, frame);
+        agrees = agrees && same(single.chassis_pose.current, framed.chassis_pose.current) && single.reversing == framed.reversing;
+    }
+    harness::check("entry: a frame that crosses the threshold midway leaves the world as the same steps one at a time do", agrees);
+    harness::check("entry: the frame's last steps drive backwards, from the step the threshold was crossed on", framed.reversing && driving_backwards(framed));
 }
 
 // Entering reverse is no shift: a shift in progress is cleared and the clutch is closed on the step.
@@ -368,22 +417,54 @@ fn brakes_again_while_rolling_backwards(t: tuning::Tuning, c: const course::Cour
     harness::check("rebrake: and slows the car", car::planar_speed(s.car) < rolling);
 }
 
+// The handbrake cuts the drive's torque and not its direction: with the brake held it still reverses the gear from
+// rest, and pulled while reversing it leaves reverse only if the latch does.
+fn keeps_reverse_under_the_handbrake(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    let both = command::Command { throttle: 0.0, brake: 1.0, handbrake: 1.0, steer: 0.0, reset: false };
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    sim::step(s, both);
+    harness::check("handbrake: the brake and the handbrake at rest select reverse and set the latch", s.reversing && driving_backwards(s));
+    harness::check("handbrake: and the handbrake's override cuts the drive to nothing", s.car.delivered.shaft == 0.0);
+    var moving = create(t, c, start);
+    defer sim::destroy(moving);
+    hold(moving, FULL_BRAKE, 3 * t.step_hz / 2);
+    harness::check("handbrake: the car is reversing at speed", moving.reversing && car::speed(moving.car) < -t.vehicle.reverse_below);
+    hold(moving, both, t.step_hz / 6);
+    harness::check("handbrake: pulled while reversing, the latch and the reverse gear stay", moving.reversing && driving_backwards(moving));
+    harness::check("handbrake: and the drive is cut, only the engine's braking left, against the way it turns", moving.car.delivered.shaft >= 0.0);
+}
+
 // A reset puts the car at rest at its start; with the brake still held it enters reverse on the reset step
 // itself, and a frame of several steps takes the reset on its first alone.
 fn reverses_again_on_a_reset_with_the_brake_held(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    let reset_and_brake = command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: true };
     var s = create(t, c, start);
     defer sim::destroy(s);
     hold(s, FULL_BRAKE, 3 * t.step_hz / 2);
     let at = c.starts[start].position;
     harness::check("reset: the car has driven off backwards", length(s.chassis_pose.current.p - at) > 1.0);
-    sim::step(s, command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: true });
+    sim::step(s, reset_and_brake);
     harness::check("reset: back at its start with the brake held, it drives backwards on the reset step", s.reversing && driving_backwards(s) && length(s.chassis_pose.current.p - at) < 0.1);
     sim::step(s, RESET);
     harness::check("reset: without the brake it leaves the latch", !s.reversing && !driving_backwards(s));
+
+    // A frame of four steps against the reset step then three ordinary brake steps, from the same drive-off.
+    var reference = create(t, c, start);
+    defer sim::destroy(reference);
+    var framed = create(t, c, start);
+    defer sim::destroy(framed);
+    hold(reference, FULL_BRAKE, 3 * t.step_hz / 2);
+    hold(framed, FULL_BRAKE, 3 * t.step_hz / 2);
+    let from = framed.tick;
+    sim::step(reference, reset_and_brake);
+    hold(reference, FULL_BRAKE, 3);
     var frames = host::held();
-    host::run(s, frames, command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: true }, 4);
-    harness::check("reset: a frame of four steps resets on its first and goes on reversing", s.reversing && driving_backwards(s) && s.tick > 4);
-    harness::check("reset: the car was reset once, not on every step, so it has moved off by the frame's end, backwards", car::speed(s.car) < 0.0);
+    host::run(framed, frames, reset_and_brake, 4);
+    harness::check("reset: the frame of four steps advanced the clock four steps", framed.tick - from == 4);
+    harness::check("reset: and left the world as one reset step then three brake steps do",
+                   same(framed.chassis_pose.current, reference.chassis_pose.current) && framed.reversing == reference.reversing);
+    harness::check("reset: reversing from its start, so reset once and not on every step", framed.reversing && driving_backwards(framed) && car::speed(framed.car) < 0.0);
 }
 
 // The boundary defends the simulation: a bound lies in the command's range, not in the caller.

@@ -377,7 +377,7 @@ fn has_spun_up(trace: scenario::Sample[:], from: f32, to: f32) -> bool {
 //    wheel's drive turns the car towards the zero grip.
 //  - Calibration (the owner's answer of 2026-12-17, sheet question zero-grip-window, approve-window): with the rolling
 //    resistance, open, the car's acceleration over 4 to 5 s is under 0.05 m/s² once the box is in its top gear and the
-//    free wheel has finished spinning up (both checked, and the 3 to 5 s window not settled, which shows the earlier window was unsettled). The box selects 5th by 2.3 s
+//    free wheel has finished spinning up (both checked, and the 3 to 5 s window not settled, which is why the window moved). The box selects 5th by 2.3 s
 //    and its clutch closes about 2.53 s; the shift interruption delays the free wheel's spin-up until the limiter takes
 //    it at 3.4 s, so a 3 to 5 s window holds the end of the wind-up (0.0999 m/s² with the interruption on, −0.0075 with
 //    it off, launch revs or idle alike). From 4 s the figure is −0.0075: the engine is on its limiter and the wheel that
@@ -405,7 +405,7 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     harness::check("G4b b: the box is in its top gear by 4 s and holds it", box_in_top_gear(run_rolling.trace, r, 4.0, 5.0));
     harness::check("G4b b: the free wheel has finished spinning up by 4 s: its speed is within 0.5 % of its last on every sample to 5 s",
                    has_spun_up(run_rolling.trace, 4.0, 5.0));
-    harness::check("G4b b: and the 3 to 5 s window was not settled, so the earlier window was unsettled and the check tells the two apart", !has_spun_up(run_rolling.trace, 3.0, 5.0));
+    harness::check("G4b b: and the 3 to 5 s window was not settled, so the check tells the two apart", !has_spun_up(run_rolling.trace, 3.0, 5.0));
     let a = motion::speed(motion::at_time(run_rolling.trace, 5.0)) - motion::speed(motion::at_time(run_rolling.trace, 4.0));
     harness::within("G4b b: acceleration over 4 to 5 s, open, m/s²", a, -100.0, ZERO_GRIP_BOUND);
     harness::measure("G4b b: open distance at 5 s, m", motion::at_time(run_rolling.trace, 5.0).at.p.z);
