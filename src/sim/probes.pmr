@@ -112,6 +112,8 @@ pub struct Sample {
     pub height:   f32,
     pub climb:    f32,   // vertical velocity
     pub along:    f32,   // velocity along the way the wheel is rolled
+    pub across:   f32,   // where the wheel's centre is on the other ground axis, where it crosses the seam's line
+    pub sideways: f32,   // its velocity along that axis
     pub step:     int,   // which step of the roll it was: two rolls of one wheel from one start are matched by it
 }
 
@@ -573,7 +575,7 @@ pub #alloc fn roll_felt(world: *mut course_world::CourseWorld, seam: Seam, wheel
         }
         if abs(distance) <= logged {
             let velocity = #unsafe box3d::body_get_linear_velocity(body)
-            mut seen.push(mut allocator, Sample(distance = distance, height = position.y, climb = velocity.y, along = vecmath::dot(velocity, way), step = index))
+            mut seen.push(mut allocator, Sample(distance = distance, height = position.y, climb = velocity.y, along = vecmath::dot(velocity, way), across = across_of(position, seam.axis), sideways = across_of(velocity, seam.axis), step = index))
         }
         if distance > max(PASSED, felt) {
             break
