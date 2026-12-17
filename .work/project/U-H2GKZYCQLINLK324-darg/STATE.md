@@ -69,3 +69,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-17 drive: S5a step 5 approved after five astra rounds; owner answered s5a-bounds and s5a-shift-end; step 6 (reverse latch) started
 - 2026-12-17 drive: S5a step 6 (reverse latch) approved after three astra rounds; step 7 (grip-patch fixtures, G6 G7 G9 G10) started
 - 2026-12-17 drive: S5a step 7 (G6 G7 G9 G10) approved by astra after four rounds; five gate calls wait on the owner (sheet s5a-step7)
+- 2026-12-17 drive: S5a step 8 (steering aid) approved by astra after two rounds, apart from three G8 design calls (sheet s5a-step8); S5a held on the owner
