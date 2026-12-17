@@ -419,7 +419,7 @@ fn the_tuning_cites_skelly() {
     harness::check("vehicle tuning: the fixture loads", err.len == 0);
     harness::check("vehicle tuning: the fixture's values are read", t.steering_lock == 0.6 && t.spring_hz == 1.5
                    && t.damping_ratio == 0.5 && t.parked_length == 0.2 && t.drag_coefficient == 0.3
-                   && t.air_density == 1.0 && t.rolling_resistance == 0.02 && t.min_load_share == 0.05);
+                   && t.air_density == 1.0 && t.rolling_resistance == 0.02 && t.min_load_share == 0.05 && t.bench_shift_margin == 0.07);
     let _, other_err = vehicle_tuning::load(valid, "fedcba9876543210fedcba9876543210fedcba98");
     harness::check("vehicle tuning: citations of another commit than the pinned one are refused",
                    find(other_err, "steering_lock.skelly.commit must be the skelly commit the vehicle sources pin") >= 0);
@@ -457,6 +457,7 @@ fn the_tuning_cites_skelly() {
     tuning_refuses(valid, "a spring that does not spring", "\"value\": 1.5", "\"value\": 0", "spring_hz.value must be greater than 0");
     tuning_refuses(valid, "a least share of the whole weight", "\"value\": 0.05", "\"value\": 1.0",
                    "min_load_share.value must be from 0 up to but not including 1");
+    tuning_refuses(valid, "a negative shift margin", "\"value\": 0.07", "\"value\": -0.01", "bench_shift_margin.value must not be negative");
     tuning_refuses(valid, "an unknown key", "\"rolling_resistance\"", "\"rolling\"", "rolling is not a known key");
 }
 

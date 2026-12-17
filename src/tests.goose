@@ -19,6 +19,7 @@ import tests.course_world_tests;
 import tests.drive_tests;
 import tests.driveline_tests;
 import tests.free_camera_tests;
+import tests.gearbox_tests;
 import tests.g4b_tests;
 import tests.glb_tests;
 import tests.grip_tests;
@@ -58,6 +59,7 @@ fn main() {
     input_tests::run();
     free_camera_tests::run();
     g4b_tests::run();
+    gearbox_tests::run();
     target_tests::run();
     glb_tests::run();
     assembly_tests::run();

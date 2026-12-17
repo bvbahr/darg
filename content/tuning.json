@@ -10,7 +10,14 @@
     "hold": { "hertz": 60.0, "damping_ratio": 2.0 },
     "reverse_below": 1.0,
     "brake_scale": { "front": 1.0, "rear": 1.0 },
-    "differential": "open"
+    "differential": "open",
+    "shift_interruption": true,
+    "anti_hunting": {
+      "wheelspin_ratio": 1.15,
+      "wheelspin_margin_ms": 1.0,
+      "post_upshift_hold_s": 0.5,
+      "wheelspin_inhibit_max_s": 2.0
+    }
   },
   "input": {
     "stick_deadzone": 0.15,

@@ -27,6 +27,12 @@ struct BrakeScale { front: f32, rear: f32 }
 // axle's torque shared equally, whatever the grip), or held to one speed by a locked differential.
 enum Differential { Open, Locked }
 
+// What keeps an automatic gearbox from hunting where the wheels have lost their grip. A downshift the gear
+// rule asks for while the driven wheels' tread runs faster than `wheelspin_ratio` times the road's plus
+// `wheelspin_margin_ms` is held off, for at most `wheelspin_inhibit_max_s` of it in a row (0 holds none off);
+// and no downshift under throttle follows an upshift for `post_upshift_hold_s` of engaged drive.
+struct AntiHunting { wheelspin_ratio: f32, wheelspin_margin_ms: f32, post_upshift_hold_s: f32, wheelspin_inhibit_max_s: f32 }
+
 struct Vehicle {
     blueprint:        Name,  // a blueprint of skelly's registry
     start:            Name,  // a start of the course
@@ -37,6 +43,10 @@ struct Vehicle {
     reverse_below:    f32,   // m/s: below this forward speed the brake pedal drives backwards
     brake_scale:      BrakeScale,
     differential:     Differential,
+    // Whether a shift of the automatic box opens the clutch for the vehicle's shift time, as a manual box's
+    // does, or is instant, as skelly's automatic box is.
+    shift_interruption: bool,
+    anti_hunting:       AntiHunting,
 }
 
 // How the devices become commands (bindings.goose). A keyboard key is all or nothing, so its steer
@@ -55,9 +65,11 @@ struct Tuning { step_hz: i64, gravity: float3, vehicle: Vehicle, input: Input }
 let MAX_STEP_HZ = 1000;
 
 let KEYS = ["step_hz", "gravity", "vehicle", "input"];
-let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below", "brake_scale", "differential"];
+let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below", "brake_scale", "differential",
+                    "shift_interruption", "anti_hunting"];
 let BRAKE_SCALE_KEYS = ["front", "rear"];
 let STEERING_KEYS = ["hertz", "damping_ratio", "max_torque"];
+let ANTI_HUNTING_KEYS = ["wheelspin_ratio", "wheelspin_margin_ms", "post_upshift_hold_s", "wheelspin_inhibit_max_s"];
 let HOLD_KEYS = ["hertz", "damping_ratio"];
 let INPUT_KEYS = ["stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed"];
 
@@ -119,6 +131,9 @@ fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
     let brake_scale .= content::object(v, scope, "brake_scale");
     let brake_scale_scope = str(scope, "brake_scale.");
     content::only_keys(brake_scale, brake_scale_scope, BRAKE_SCALE_KEYS);
+    let anti_hunting .= content::object(v, scope, "anti_hunting");
+    let anti_hunting_scope = str(scope, "anti_hunting.");
+    content::only_keys(anti_hunting, anti_hunting_scope, ANTI_HUNTING_KEYS);
     return Vehicle {
         blueprint:        name(v, scope, "blueprint"),
         start:            name(v, scope, "start"),
@@ -138,8 +153,22 @@ fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
             front: content::positive(brake_scale, brake_scale_scope, "front"),
             rear:  content::positive(brake_scale, brake_scale_scope, "rear"),
         },
-        differential: differential(v, scope),
+        differential:       differential(v, scope),
+        shift_interruption: flag(v, scope, "shift_interruption"),
+        anti_hunting: AntiHunting {
+            wheelspin_ratio:         at_least(anti_hunting, anti_hunting_scope, "wheelspin_ratio", 1.0),
+            wheelspin_margin_ms:     content::non_negative(anti_hunting, anti_hunting_scope, "wheelspin_margin_ms"),
+            post_upshift_hold_s:     content::non_negative(anti_hunting, anti_hunting_scope, "post_upshift_hold_s"),
+            wheelspin_inhibit_max_s: content::non_negative(anti_hunting, anti_hunting_scope, "wheelspin_inhibit_max_s"),
+        },
     };
+}
+
+// A number of at least `low`.
+fn at_least(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32) -> f32 {
+    let value = content::number(parent, scope, key);
+    guard value >= low else { exception::throw(str(scope, key, " must be at least ", low, ", got ", value)); }
+    return value;
 }
 
 // The axle differential `vehicle.differential` names, "open" or "locked".
@@ -160,6 +189,13 @@ fn parse_input(i: json::Node&, scope: const u8[:]) -> Input {
         centre_seconds:   content::positive(i, scope, "centre_seconds"),
         half_lock_speed:  content::positive(i, scope, "half_lock_speed"),
     };
+}
+
+// A true or false.
+fn flag(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> bool {
+    let value, ok = json::as_bool(content::member(parent, scope, key));
+    guard ok else { exception::throw(str(scope, key, " must be true or false")); }
+    return value;
 }
 
 // A text of 1 to 64 characters.

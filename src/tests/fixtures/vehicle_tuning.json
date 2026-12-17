@@ -30,5 +30,9 @@
   "min_load_share": {
     "value": 0.05,
     "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/weight.ts", "symbol": "LEAST" }
+  },
+  "bench_shift_margin": {
+    "value": 0.07,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/shift.ts", "symbol": "MARGIN" }
   }
 }

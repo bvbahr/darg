@@ -62,5 +62,13 @@
       "file": "packages/engine/src/core/vehicleWeight.ts",
       "symbol": "MIN_LOAD_SHARE"
     }
+  },
+  "bench_shift_margin": {
+    "value": 0.05,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/spikeWorld.ts",
+      "symbol": "BENCH_SHIFT_MARGIN"
+    }
   }
 }

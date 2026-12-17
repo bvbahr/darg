@@ -51,6 +51,20 @@ fn run() {
     refuses(valid, "the differential is not a known one", "\"differential\": \"open\"", "\"differential\": \"limited\"", "vehicle.differential must be \"open\" or \"locked\", got \"limited\"");
     refuses(valid, "the differential is not text", "\"differential\": \"open\"", "\"differential\": 1", "vehicle.differential must be \"open\" or \"locked\"");
     refuses(valid, "the differential is missing", ",\n    \"differential\": \"open\"", "", "vehicle.differential is missing");
+    harness::check("the fixture's shifts interrupt the drive", t.vehicle.shift_interruption);
+    harness::check("the shipped shifts interrupt the drive", shipped.vehicle.shift_interruption);
+    let hunting = shipped.vehicle.anti_hunting;
+    harness::check("the shipped anti-hunting is the design's: 1.15, 1 m/s, 0.5 s, 2 s",
+                   hunting.wheelspin_ratio == 1.15 && hunting.wheelspin_margin_ms == 1.0 && hunting.post_upshift_hold_s == 0.5
+                   && hunting.wheelspin_inhibit_max_s == 2.0);
+    refuses(valid, "the shift interruption is a number", "\"shift_interruption\": true", "\"shift_interruption\": 1", "vehicle.shift_interruption must be true or false");
+    refuses(valid, "the shift interruption is missing", ",\n    \"shift_interruption\": true", "", "vehicle.shift_interruption is missing");
+    refuses(valid, "the wheelspin ratio is under 1", "\"wheelspin_ratio\": 1.15", "\"wheelspin_ratio\": 0.9", "vehicle.anti_hunting.wheelspin_ratio must be at least 1");
+    refuses(valid, "the wheelspin margin is negative", "\"wheelspin_margin_ms\": 1.0", "\"wheelspin_margin_ms\": -1.0", "vehicle.anti_hunting.wheelspin_margin_ms must not be negative");
+    refuses(valid, "the post-upshift hold is negative", "\"post_upshift_hold_s\": 0.5", "\"post_upshift_hold_s\": -0.5", "vehicle.anti_hunting.post_upshift_hold_s must not be negative");
+    refuses(valid, "the inhibit bound is not a number", "\"wheelspin_inhibit_max_s\": 2.0", "\"wheelspin_inhibit_max_s\": \"long\"", "vehicle.anti_hunting.wheelspin_inhibit_max_s must be a number");
+    refuses(valid, "an anti-hunting key is unknown", "\"wheelspin_ratio\": 1.15", "\"wheelspin_ratio\": 1.15, \"gain\": 1.0", "vehicle.anti_hunting.gain");
+    refuses(valid, "the anti-hunting is missing", ",\n    \"anti_hunting\": {\n      \"wheelspin_ratio\": 1.15,\n      \"wheelspin_margin_ms\": 1.0,\n      \"post_upshift_hold_s\": 0.5,\n      \"wheelspin_inhibit_max_s\": 2.0\n    }", "", "vehicle.anti_hunting is missing");
     refuses(valid, "the deadzone covers the whole stick", "\"stick_deadzone\": 0.15",
             "\"stick_deadzone\": 1.0", "input.stick_deadzone");
     refuses(valid, "the trigger deadzone is negative", "\"trigger_deadzone\": 0.05",
@@ -95,6 +109,16 @@ fn overrides(valid: u8[:]) {
     harness::check("tuning override: the differential alone changes",
                    locked.vehicle.differential == tuning::Differential.Locked && locked.vehicle.brake_scale.front == base.vehicle.brake_scale.front
                    && locked.vehicle.reverse_below == base.vehicle.reverse_below);
+    let plain, plain_err = tuning::load_overridden(valid, "{\"vehicle\": {\"shift_interruption\": false, \"anti_hunting\": {\"post_upshift_hold_s\": 0.0}}}");
+    harness::check(str("tuning override: the shift and anti-hunting overrides load: ", plain_err), plain_err.len == 0);
+    harness::check("tuning override: the shift interruption and the one anti-hunting key change, the other three stay",
+                   !plain.vehicle.shift_interruption && plain.vehicle.anti_hunting.post_upshift_hold_s == 0.0
+                   && plain.vehicle.anti_hunting.wheelspin_ratio == base.vehicle.anti_hunting.wheelspin_ratio
+                   && plain.vehicle.anti_hunting.wheelspin_margin_ms == base.vehicle.anti_hunting.wheelspin_margin_ms
+                   && plain.vehicle.anti_hunting.wheelspin_inhibit_max_s == base.vehicle.anti_hunting.wheelspin_inhibit_max_s);
+    refuses_override(valid, "an unknown anti-hunting key", "{\"vehicle\": {\"anti_hunting\": {\"gain\": 1.0}}}", "vehicle.anti_hunting.gain is not a known key");
+    refuses_override(valid, "a wheelspin ratio under 1", "{\"vehicle\": {\"anti_hunting\": {\"wheelspin_ratio\": 0.5}}}", "vehicle.anti_hunting.wheelspin_ratio must be at least 1");
+    refuses_override(valid, "a shift interruption of a word", "{\"vehicle\": {\"shift_interruption\": \"yes\"}}", "vehicle.shift_interruption must be true or false");
     let _, empty_err = tuning::load_overridden(valid, "{}");
     harness::check("tuning override: an empty override loads", empty_err.len == 0);
 

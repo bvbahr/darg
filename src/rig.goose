@@ -61,13 +61,19 @@ struct Ride { hertz: f32, damping_ratio: f32 }
 // each steered wheel's (`steering_angles`); `limit` stops a wheel at the inner wheel's full lock.
 struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32, limit: f32, centre_lock: f32 }
 
-// The engine's torque curve, points (rpm, N m) with revs rising, and the gears it drives through.
+// The engine's torque curve, points (rpm, N m) with revs rising, and the gears it drives through. `braking`
+// is the engine's drag at the redline with the throttle shut (N m); `margin` the share a gear must pull over
+// the held one for the automatic rule to shift to it (the box's own, or the bench's for a manual box); and
+// `shift_seconds` how long a shift holds the clutch open, 0 where the tuning has shifts instant.
 struct Drive {
-    idle:    f32,
-    redline: f32,
-    curve:   float2[..MAX_CURVE],
-    ratios:  f32[..MAX_GEARS],  // forward, falling
-    reverse: f32,
+    idle:          f32,
+    redline:       f32,
+    curve:         float2[..MAX_CURVE],
+    ratios:        f32[..MAX_GEARS],  // forward, falling
+    reverse:       f32,
+    braking:       f32,
+    margin:        f32,
+    shift_seconds: f32,
 }
 
 // What the air does to a car (car::drag): its density, the car's drag coefficient and its frontal area.
@@ -117,6 +123,7 @@ struct Rig {
     air:             Air,
     links:           Link[..MAX_LINKS],
     driveline:       Driveline,
+    anti_hunting:    tuning::AntiHunting,
     standing_height: f32,  // how far the vehicle frame's origin stands above level ground at rest
 }
 
@@ -159,12 +166,13 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
         steering: Steering { hertz: t.steering.hertz, damping_ratio: t.steering.damping_ratio,
                              max_torque: t.steering.max_torque, limit: 0.0, centre_lock: vt.steering_lock },
         hold:  t.hold,
-        drive: drive(v),
+        drive: drive(v, vt, t.shift_interruption),
         air:   Air { density: vt.air_density, coefficient: vt.drag_coefficient, area: frontal_area(a) },
         links: [],
         driveline: Driveline { differential: t.differential, centre_max_torque: CENTRE_MAX_TORQUE,
                                axle_lock_max_torque: AXLE_LOCK_MAX_TORQUE, centre_bypass: false,
                                lock_bypass: false, open_left_share: 0.5 },
+        anti_hunting:    t.anti_hunting,
         standing_height: vehicle::standing_height(v),
     };
     place_corners(r, v, a, vt, t, body.centre);
@@ -373,11 +381,16 @@ fn frontal_area(a: assembly::Assembly&) -> f32 {
     return (high.x - low.x) * (high.y - low.y);
 }
 
-fn drive(v: vehicle::Vehicle&) -> Drive {
+fn drive(v: vehicle::Vehicle&, vt: vehicle_tuning::VehicleTuning, interrupts: bool) -> Drive {
     guard v.curve.len <= MAX_CURVE && v.ratios.len <= MAX_GEARS else {
         exception::throw(str("a rig holds up to ", MAX_CURVE, " torque points and ", MAX_GEARS, " gears"));
     }
-    var d = Drive { idle: v.engine.idle, redline: v.engine.redline, curve: [], ratios: [], reverse: v.gearbox.reverse };
+    var d = Drive { idle: v.engine.idle, redline: v.engine.redline, curve: [], ratios: [], reverse: v.gearbox.reverse,
+                    braking: v.engine.braking, margin: vt.bench_shift_margin, shift_seconds: 0.0 };
+    match v.gearbox.shift {
+        Manual m => { if interrupts { d.shift_seconds = m.shift_seconds; } },
+        Automatic a => { d.margin = a.margin; },
+    }
     d.curve.append(v.curve);
     d.ratios.append(v.ratios);
     return d;

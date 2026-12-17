@@ -375,3 +375,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz Ã
 - 2026-12-16 review-5 fix: the braking reference's domain with engine braking is all-rolling stops (shaft at road speed), rejected by an error return otherwise; the half-speed shaft logic removed
 - 2026-12-17 PLAN step 4 done: wheel seam by torque, the coupling primitive, the car's driveline (typed centre coupling, open and locked axle differentials), G4 and G4b in their three groups, review 7's nits, the three isolated mutations
 - 2026-12-17 owner (s5a-step4 sheet): the rig refuses unevenly geared axles; a biased axle waits for a vehicle that needs one. The coder's python and sed edits stand.
+- 2026-12-17 PLAN step 5 begun: `vehicle.shift_interruption` and `vehicle.anti_hunting` in the validated, partial-overridable tuning, `bench_shift_margin` in the vehicle tuning, and the typed engine braking, margin and shift time carried onto the rig
