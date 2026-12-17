@@ -136,3 +136,40 @@ fn void a_frame_without_a_press_asks_for_no_reset() @test
 	carry.note({ .throttle = 1.0f });
 	assert(!carry.for_step({ .throttle = 1.0f }, 0).reset, "no press, no reset");
 }
+
+// A scripted run's frames step their whole time, however few frames a second they are, and over a second run exactly a
+// second's steps (ported from Goose's input_tests, with the stall cap's 32 for the budget).
+fn void a_paced_frame_runs_all_its_steps_past_the_stall_cap() @test
+{
+	stepper::Paced slow = stepper::paced(GAME_HZ, 10);
+	int steps = slow.advance();
+	assert(steps == 24, "a 10 Hz frame at 240 Hz runs 24 steps, not %d", steps);
+	assert(slow.alpha() == 0.0f, "and leaves nothing over, not %g", slow.alpha());
+	// A frame of 6 Hz is 40 steps at 240 Hz: past the budget of 32, of which the stepper of the clock would drop eight.
+	stepper::Paced slower = stepper::paced(GAME_HZ, 6);
+	steps = slower.advance();
+	assert(steps > stepper::max_steps(GAME_HZ), "the frame is longer than the budget's %d steps", stepper::max_steps(GAME_HZ));
+	assert(steps == 40, "a 6 Hz frame at 240 Hz runs 40 steps, past the budget of 32, not %d", steps);
+}
+
+fn void paced_frames_over_a_second_run_a_seconds_steps() @test
+{
+	stepper::Paced uneven = stepper::paced(GAME_HZ, 50);
+	int total;
+	for (int frame = 0; frame < 50; frame++) total += uneven.advance();
+	assert(total == 240, "fifty 50 Hz frames at 240 Hz run 240 steps, not %d", total);
+	// 60 Hz frames at 144 Hz steps (2.4 each): the counts are the floor of the running total, and the sum never drifts.
+	stepper::Paced fractional = stepper::paced(144, 60);
+	total = 0;
+	for (int frame = 0; frame < 6000; frame++) total += fractional.advance();
+	assert(total == 14400, "6000 60 Hz frames at 144 Hz run 14400 steps, not %d", total);
+}
+
+fn void a_paced_frame_carries_its_fraction_of_a_step_as_alpha() @test
+{
+	stepper::Paced first = stepper::paced(GAME_HZ, 50);
+	assert(first.advance() == 4, "the first 50 Hz frame at 240 Hz runs 4 steps");
+	assert(math::abs(first.alpha() - 0.8f) < TOLERANCE, "and carries four fifths of a step as alpha, not %g", first.alpha());
+	assert(first.advance() == 5, "the second runs 5: 9.6 steps are due by its end");
+	assert(math::abs(first.alpha() - 0.6f) < TOLERANCE, "and carries three fifths, not %g", first.alpha());
+}

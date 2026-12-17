@@ -162,6 +162,29 @@ fn void figures_wider_than_the_shipped_ones_wrap_and_lose_no_digit() @test
 	};
 }
 
+// F5 reads nothing under a script, so the overlay's last line is the script's status then: its path, its frame and its segment.
+fn void under_a_script_the_overlay_tells_of_the_script_and_not_of_a_reload() @test
+{
+	@pool()
+	{
+		sim_scene::Scene scene;
+		scene.open(fixtures::fixture_course_texts());
+		defer scene.close();
+		overlay::Facts facts = { .reload = "reload: nothing", .script = "content/scripts/corner.json", .script_frame = 120, .script_segment = 0, .script_segments = 2 };
+		String[] lines = overlay::lines(&scene.sim, &facts, COLUMNS);
+		assert(line_with(lines, "reload").len == 0, "a script's overlay speaks of a reload: '%s'", line_with(lines, "reload"));
+		assert(lines[lines.len - 2] == "script  content/scripts/corner.json", "the script's path reads '%s'", lines[lines.len - 2]);
+		assert(lines[lines.len - 1] == "frame 120  segment 1 of 2", "the script's status reads '%s'", lines[lines.len - 1]);
+		facts.script_segment = 2;
+		facts.script_frame = 540;
+		lines = overlay::lines(&scene.sim, &facts, COLUMNS);
+		assert(lines[lines.len - 1] == "frame 540  the script has ended", "a script that has run out reads '%s'", lines[lines.len - 1]);
+		overlay::Facts by_hand = { .reload = "reload: nothing" };
+		lines = overlay::lines(&scene.sim, &by_hand, COLUMNS);
+		assert(lines[lines.len - 1] == "reload: nothing" && line_with(lines, "script").len == 0, "a drive by hand shows the reload and no script: '%s'", lines[lines.len - 1]);
+	};
+}
+
 fn void a_car_in_the_air_has_every_wheel_off_the_ground_at_rest() @test
 {
 	@pool()

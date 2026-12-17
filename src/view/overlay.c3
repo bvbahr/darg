@@ -14,6 +14,7 @@ import darg::sim::drivetrain;
 import darg::sim::rig;
 import darg::sim::sim;
 import darg::sim::wheel;
+import darg::view::identity;
 import std::collections::list;
 import std::math;
 
@@ -25,6 +26,11 @@ struct Facts
 	String content; // the content directory
 	String tuning_override; // the override's path, empty for none
 	String reload; // what the last reload said, empty before there has been one
+	identity::Build build; // what the game was built from, as the build task gave it
+	String script; // the script's path while one plays, empty for a drive by hand: it takes the place of the reload line
+	long script_frame; // the frame of the script that is being drawn, counted from 0
+	usz script_segment; // the segment that holds it, counted from 0, the segment count once the script has run out
+	usz script_segments; // how many segments the script has
 }
 
 const double KILOMETRES_PER_HOUR = 3.6;
@@ -56,6 +62,8 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 		say(string::tformat("%s  %s  %s mm", padded(rig::CORNER_NAMES[corner], 11), state.grounded ? "ground" : "air   ", millimetres(from_rest)), columns, &out);
 	}
 	say(string::tformat("start   \"%s\"", sim.tuning.vehicle.start.str()), columns, &out);
+	say(string::tformat("build   %s  tree %s", identity::short_id(facts.build.commit), facts.build.tree.word()), columns, &out);
+	say(string::tformat("content tree %s", identity::short_id(facts.build.content_tree)), columns, &out);
 	wrap("content  ", "         ", facts.content, columns, &out);
 	wrap("override ", "         ", facts.tuning_override.len == 0 ? "none" : facts.tuning_override, columns, &out);
 	int sides = sim.tuning.vehicle.tyre_sides;
@@ -66,7 +74,22 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 		&out
 	);
 	say(string::tformat("deadzones stick %.2f, trigger %.2f", sim.tuning.input.stick_deadzone, sim.tuning.input.trigger_deadzone), columns, &out);
-	say(facts.reload.len == 0 ? NO_RELOAD : facts.reload, columns, &out);
+	if (facts.script.len > 0)
+	{
+		// F5 does nothing under a script, so the line that would tell of a reload tells of the script instead.
+		wrap("script  ", "        ", facts.script, columns, &out);
+		say(
+			facts.script_segment < facts.script_segments
+				? string::tformat("frame %d  segment %d of %d", facts.script_frame, facts.script_segment + 1, facts.script_segments)
+				: string::tformat("frame %d  the script has ended", facts.script_frame),
+			columns,
+			&out
+		);
+	}
+	else
+	{
+		say(facts.reload.len == 0 ? NO_RELOAD : facts.reload, columns, &out);
+	}
 	return out.array_view();
 }
 

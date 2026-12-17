@@ -15,18 +15,52 @@ import darg::sim::content;
 import darg::sim::course;
 import darg::sim::sim;
 import darg::sim::tuning;
+import darg::view::identity;
 import darg::view::look;
+import darg::view::overlay;
 
 // What a drive is made of, which a reload replaces whole. The picture borrows the car's models and the simulation's rig is
 // its own, so they are swapped together, with the tuning, the look and the course they were made from.
 struct Drive
 {
 	tuning::Tuning tuning;
+	// The tuning in force as JSON, and the path of the override it was read with (empty for none): what the drive's identity
+	// says of it. Both are the drive's own, so a refused reload, which leaves the drive, leaves them.
+	String tuning_json;
+	String tuning_override;
 	look::Look look;
 	course::Course course;
 	files::Car car;
 	sim::Sim sim;
 	picture::Picture picture;
+}
+
+// The identity of the drive, as one block (src/view/build.c3): the build `build`, the override and start it was made with and
+// the tuning in force.
+fn String Drive.identity_block(&self, identity::Build* build)
+{
+	return identity::block(build, self.tuning_override, self.sim.tuning.vehicle.start.str(), self.tuning_json);
+}
+
+// What the game says of a reload: `said` is the line the overlay shows, and `printed` what goes to stderr, which is the same
+// line and, for a reload taken, the identity of the drive it made. A reload refused prints only the refusal, and the drive
+// whose identity it leaves is not asked.
+struct Announcement
+{
+	String said;
+	String printed;
+}
+
+// The announcement of a reload of `drive` that was taken (`taken`) or refused with `refusal`, in the temporary allocator.
+fn Announcement announce(Drive* drive, identity::Build* build, bool taken, content::Refusal* refusal)
+{
+	if (!taken)
+	{
+		String said = overlay::refused(refusal.message());
+		return { .said = said, .printed = said };
+	}
+	String said = overlay::reloaded(drive.sim.tuning.vehicle.start.str());
+	return { .said = said, .printed = string::tformat("%s\n%s", said, drive.identity_block(build)) };
 }
 
 // Reads the documents of `directory`'s content (the tuning with `override_path` laid over it, unless that is empty) and builds
@@ -36,7 +70,18 @@ struct Drive
 fn bool stage(Drive* next, String directory, String override_path, content::Refusal* refusal)
 {
 	*next = { };
-	if (!files::read_tuning(directory, override_path, &next.tuning, refusal)) return false;
+	if (stage_documents(next, directory, override_path, refusal)) return true;
+	free(next.tuning_json.ptr);
+	free(next.tuning_override.ptr);
+	*next = { };
+	return false;
+}
+
+// The stages of `stage`, which leaves what the failed ones left allocated but the identity's two strings for it to free.
+fn bool stage_documents(Drive* next, String directory, String override_path, content::Refusal* refusal)
+{
+	if (!files::read_tuning(directory, override_path, mem, &next.tuning, &next.tuning_json, refusal)) return false;
+	if (override_path.len > 0) next.tuning_override = override_path.copy(mem);
 	if (!files::read_look(directory, &next.look, refusal)) return false;
 	if (!files::read_course_of(directory, &next.course, refusal))
 	{
@@ -53,7 +98,6 @@ fn bool stage(Drive* next, String directory, String override_path, content::Refu
 	{
 		next.car.free(mem);
 		next.course.free();
-		*next = { };
 		return false;
 	}
 	return true;
@@ -80,6 +124,8 @@ fn void Drive.free_staged(&self)
 	self.sim.destroy();
 	self.car.free(mem);
 	self.course.free();
+	free(self.tuning_json.ptr);
+	free(self.tuning_override.ptr);
 	*self = { };
 }
 

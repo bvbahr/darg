@@ -122,3 +122,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: S4 PR 9 (#108, W6–W12 on the 4x4, the box car deleted) merged after three Astra rounds; gates 460+4 tests, 152 source tests, build and smoke rc 0
 - 2026-12-17 drive: S4 PR 4 (#110, overrides and reload) merged after three Astra rounds; gates 488+5 tests, 152 source tests, build and smoke rc 0
 - 2026-12-17 drive: S4 PR 5 (#115, the overlay through Nuklear) merged after four Astra rounds; gates 515+5 tests, 152 source tests, build and smoke rc 0; PR 7 started
+- 2026-12-17 drive: S4 PR 7 (#117, scripted runs, build and tuning identity, drive task, README) merged after three Astra rounds; gates 547+5 tests, 152 source tests, build and smoke rc 0, CI passed; S4 awaits the owner's first-drive sheet

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Build the game and run it for a drive a feel note is about: the commit, whether the tree was clean and content's tree id are asked of git and handed to the game, which prints them with the override, the start and the tuning in force; arguments after -- go to it"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# What a drive was made from has to be said by the one who built it: the game cannot see git, and the simulation must not see
+# anything but its commands. So the identity is asked of `build-identity` (which says when the tree is dirty, and is tested) at
+# the moment of the build, and handed over as three options.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+root=$(dirname "$tasks")
+cd "$root"
+
+identity=$("$tasks/build-identity")
+commit=$(sed -n 's/^commit //p' <<< "$identity")
+tree=$(sed -n 's/^tree //p' <<< "$identity")
+content_tree=$(sed -n 's/^content-tree //p' <<< "$identity")
+
+# The game reads the vehicle's pinned sources from the cache, and Box3D is the pinned submodule's.
+"$tasks/vehicle-sources"
+"$tasks/box3d"
+mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
+c3c build darg --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"
+exec "$DARG_OUT/bin/darg" --commit "$commit" --tree "$tree" --content-tree "$content_tree" --overlay "$@"

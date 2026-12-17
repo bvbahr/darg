@@ -8,6 +8,7 @@ module darg::sim::tuning;
 
 import darg::sim::content;
 import darg::sim::frame;
+import std::core::dstring;
 
 // The longest name a section holds, in characters.
 const usz NAME_CAPACITY = content::KEY_CAPACITY;
@@ -93,13 +94,7 @@ const String OVERRIDE_DOCUMENT = "tuning override";
 // missing, given twice or out of range; `tuning` is then not to be used.
 fn bool load(String text, Tuning* tuning, content::Refusal* refusal)
 {
-	content::Reader reader = { .document = DOCUMENT, .refusal = refusal };
-	refusal.len = 0;
-	@pool()
-	{
-		if (catch parse(&reader, text, tuning)) return false;
-	};
-	return true;
+	return load_effective(text, null, null, mem, tuning, refusal);
 }
 
 // Validates `base` laid over by `over`, a partial tuning (D-XNEH4PPE6B2WOPZU), as the tuning document into `tuning`: `over`
@@ -108,27 +103,44 @@ fn bool load(String text, Tuning* tuning, content::Refusal* refusal)
 // not JSON, `over` names a key the base lacks or twice, or the merged document is refused; `tuning` is then not to be used.
 fn bool load_over(String base, String over, Tuning* tuning, content::Refusal* refusal)
 {
+	return load_effective(base, &over, null, mem, tuning, refusal);
+}
+
+// As `load`, or as `load_over` when `over` is not null, and, when `json` is not null, the tuning that results (the base with
+// the override laid over it, as the loader read it) as compact JSON in `json`, in `allocator`, which the caller frees: what a
+// feel note records of the tuning in force. On a refusal `json` is left empty.
+fn bool load_effective(String base, String* over, String* json, Allocator allocator, Tuning* tuning, content::Refusal* refusal)
+{
 	content::Reader reader = { .document = DOCUMENT, .refusal = refusal };
 	content::Reader overriding = { .document = OVERRIDE_DOCUMENT, .refusal = refusal };
 	refusal.len = 0;
+	if (json) *json = { };
 	@pool()
 	{
 		content::Node*? root = reader.parse(base);
 		if (catch root) return false;
-		content::Node*? partial = overriding.parse(over);
-		if (catch partial) return false;
+		content::Node* partial;
+		if (over)
+		{
+			content::Node*? parsed = overriding.parse(*over);
+			if (catch parsed) return false;
+			partial = parsed;
+		}
 		if (catch reader.require_object(root)) return false;
-		if (catch overriding.require_object(partial)) return false;
-		if (catch overriding.merge(root, partial, "")) return false;
+		if (over)
+		{
+			if (catch overriding.require_object(partial)) return false;
+			if (catch overriding.merge(root, partial, "")) return false;
+		}
 		if (catch read(&reader, root, tuning)) return false;
+		if (json)
+		{
+			DString text = dstring::temp();
+			root.write_json(&text);
+			*json = text.str_view().copy(allocator);
+		}
 	};
 	return true;
-}
-
-fn void? parse(content::Reader* reader, String text, Tuning* tuning)
-{
-	content::Node* root = reader.parse(text)!;
-	read(reader, root, tuning)!;
 }
 
 // Reads the tuning from the parsed document `root`.

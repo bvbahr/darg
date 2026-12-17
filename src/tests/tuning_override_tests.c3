@@ -195,6 +195,69 @@ fn void a_base_that_is_refused_is_refused_with_an_override() @test
 	assert(!tuning::load_over(twice, "{ \"sub_steps\": 8 }", &loaded, &refusal) && refusal.message().contains("tuning: step_hz is given 2 times"), "'%s'", refusal.message());
 }
 
+// The tuning in force is given as compact JSON, the base's members in order and each figure as its document wrote it, the
+// override's where it names one: reading that JSON again gives the tuning it came from, whatever the override named.
+fn void the_tuning_in_force_is_given_as_json_that_reads_back_as_it() @test
+{
+	String base = fixtures::shipped_tuning_text();
+	String json;
+	tuning::Tuning plain;
+	content::Refusal refusal;
+	assert(tuning::load_effective(base, null, &json, mem, &plain, &refusal), "the shipped tuning: %s", refusal.message());
+	defer free(json.ptr);
+	String begins = "{\"step_hz\":240,\"gravity\":[0.0,-9.81,0.0],\"sub_steps\":8,\"workers\":1,\"vehicle\":{\"blueprint\":\"classic_4x4\",\"start\":\"s5a_standing_runup\",\"chassis_friction\":0.5,";
+	assert(json.starts_with(begins), "the JSON begins '%s'", json[:begins.len]);
+	assert(json.ends_with("\"half_lock_speed\":20.0}}"), "the JSON ends '%s'", json[json.len - 30..]);
+	assert(!json.contains(" ") && !json.contains("\n"), "the JSON is not compact: '%s'", json);
+	tuning::Tuning again;
+	assert(tuning::load(json, &again, &refusal), "the JSON is not a tuning: %s", refusal.message());
+	assert(again.step_hz == plain.step_hz && again.vehicle.steering.max_torque == plain.vehicle.steering.max_torque
+		&& again.vehicle.start.str() == plain.vehicle.start.str(), "the JSON reads back as another tuning");
+	// Laid over, the override's figures are in it where it names them and the base's where it does not.
+	String over = "{ \"vehicle\": { \"start\": \"s5b_jump_j1_standing\", \"steering\": { \"hertz\": 3.5 } }, \"sub_steps\": 12 }";
+	String laid_json;
+	tuning::Tuning laid;
+	assert(tuning::load_effective(base, &over, &laid_json, mem, &laid, &refusal), "the override: %s", refusal.message());
+	defer free(laid_json.ptr);
+	assert(laid_json.contains(
+		"\"sub_steps\":12,"
+	) && laid_json.contains("\"start\":\"s5b_jump_j1_standing\"") && laid_json.contains("\"steering\":{\"hertz\":3.5,\"damping_ratio\":1.0,"), "the override is not in '%s'", laid_json);
+	assert(!laid_json.contains("s5a_standing_runup") && !laid_json.contains("\"sub_steps\":8"), "the base's figures stayed where the override named them: '%s'", laid_json);
+	assert(laid_json.contains("\"workers\":1,") && laid_json.contains("\"half_lock_speed\":20.0}}"), "what the override did not name is the base's: '%s'", laid_json);
+	tuning::Tuning laid_again;
+	assert(tuning::load(laid_json, &laid_again, &refusal), "the laid JSON is not a tuning: %s", refusal.message());
+	assert(laid_again.sub_steps == 12 && laid_again.vehicle.steering.hertz == 3.5f && laid_again.vehicle.start.str() == "s5b_jump_j1_standing", "the laid JSON reads back as another tuning");
+}
+
+// A tuning that is refused gives no JSON, whichever stage refused it.
+fn void a_refused_tuning_gives_no_json() @test
+{
+	String json = "left";
+	tuning::Tuning loaded;
+	content::Refusal refusal;
+	String bad = "{ \"step_hz\": 0 }";
+	assert(!tuning::load_effective(fixtures::shipped_tuning_text(), &bad, &json, mem, &loaded, &refusal), "a bad override was taken");
+	assert(json.len == 0, "a refused tuning gave '%s'", json);
+	assert(tuning::load_effective(fixtures::shipped_tuning_text(), null, &json, mem, &loaded, &refusal) && json.len > 0, "the shipped tuning gave none");
+	free(json.ptr);
+	assert(!tuning::load_effective("{", null, &json, mem, &loaded, &refusal) && json.len == 0, "a document that is not JSON gave one");
+}
+
+// The JSON writer keeps every kind of value as the document wrote it.
+fn void a_document_is_written_back_as_compact_json() @test
+{
+	@pool()
+	{
+		content::Refusal refusal;
+		content::Reader reader = { .document = "test", .refusal = &refusal };
+		String text = "{ \"a\": 1.50, \"b\": [ 1e3, -0.0, \"x y\" ], \"c\": { \"d\": true, \"e\": null, \"f\": [], \"g\": {} } }";
+		content::Node* root = reader.parse(text)!!;
+		DString out = dstring::temp();
+		root.write_json(&out);
+		assert(out.str_view() == "{\"a\":1.50,\"b\":[1e3,-0.0,\"x y\"],\"c\":{\"d\":true,\"e\":null,\"f\":[],\"g\":{}}}", "written as '%s'", out.str_view());
+	};
+}
+
 // The overrides the shipped scripts name are partial tunings of the shipped tuning, and each starts the drive on a start of
 // the shipped course.
 fn void the_shipped_scripts_overrides_fit_the_shipped_tuning() @test

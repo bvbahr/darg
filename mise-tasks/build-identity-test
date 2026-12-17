@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+#MISE description="Check that the build identity reads a clean tree as clean and anything git sees of a checkout, a tracked edit or an untracked file anywhere, as dirty"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# Each case is made in a repository of its own under DARG_OUT, with the real task run on it: clean, then an untracked source
+# outside content/, then a tracked edit, then a staged change, then an ignored file (which is nothing), and the commit and the
+# content tree it names.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+work=$(mktemp -d "${DARG_OUT:?DARG_OUT is not set}/build-identity-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# A hook or a commit running this task has exported the repository it works on (GIT_DIR, GIT_INDEX_FILE, ...), and the
+# caller's own git configuration (hooks, signing, excludes) would shape the outcome: git here sees only the throwaway repository.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep '^GIT_' || true)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+repo="$work/checkout"
+mkdir -p "$repo/content" "$repo/src"
+git -C "$repo" init --quiet
+printf '{}\n' > "$repo/content/tuning.json"
+printf 'module a;\n' > "$repo/src/a.c3"
+printf 'ignored.c3\n' > "$repo/.gitignore"
+git -C "$repo" add -A
+git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit --quiet -m first
+
+failed=0
+expect() {
+	local name=$1 want=$2 got
+	got=$("$tasks/build-identity" "$repo" | sed -n 's/^tree //p')
+	if [[ "$got" == "$want" ]]; then
+		echo "build identity: $name reads $want"
+	else
+		echo "build identity: $name reads '$got', not $want" >&2
+		failed=1
+	fi
+}
+
+expect "a fresh checkout" clean
+printf 'module b;\n' > "$repo/src/b.c3"
+expect "an untracked source outside content/" dirty
+rm "$repo/src/b.c3"
+expect "that file removed again" clean
+printf 'x\n' > "$repo/content/new.json"
+expect "an untracked file under content/" dirty
+rm "$repo/content/new.json"
+printf 'module a;\nconst int X = 1;\n' > "$repo/src/a.c3"
+expect "a tracked edit" dirty
+git -C "$repo" add src/a.c3
+expect "that edit staged" dirty
+git -C "$repo" checkout --quiet HEAD -- src/a.c3
+expect "that edit undone" clean
+printf 'module i;\n' > "$repo/ignored.c3"
+expect "an ignored file" clean
+
+identity=$("$tasks/build-identity" "$repo")
+[[ "$(sed -n 's/^commit //p' <<< "$identity")" == "$(git -C "$repo" rev-parse HEAD)" ]] || { echo "build identity: the commit is not HEAD" >&2; failed=1; }
+[[ "$(sed -n 's/^content-tree //p' <<< "$identity")" == "$(git -C "$repo" rev-parse HEAD:content)" ]] || { echo "build identity: the content tree is not HEAD:content" >&2; failed=1; }
+echo "build identity: the commit and the content tree are git's"
+
+# A git that cannot read the checkout's state says nothing: the task must stop, not report a tree.
+printf 'not an index\n' > "$repo/.git/index"
+if out=$("$tasks/build-identity" "$repo" 2> /dev/null); then
+	echo "build identity: a checkout git cannot read was reported as '$out'" >&2
+	failed=1
+else
+	echo "build identity: a checkout git cannot read stops the task"
+fi
+
+exit "$failed"

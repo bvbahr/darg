@@ -4,6 +4,7 @@
 // Reading content from disk, which the simulation's modules may not do: they take text, and this hands it to them.
 module darg::app::files;
 
+import darg::input::script;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::course_read;
@@ -19,19 +20,32 @@ import std::io::file;
 
 faultdef UNREADABLE;
 
-// Reads the tuning of `directory`, `override_path` laid over it when that is not empty (D-XNEH4PPE6B2WOPZU), into `tuning`.
-// False, with the reason in `refusal`, if either file is unreadable or refused; `tuning` is then not to be used.
-fn bool read_tuning(String directory, String override_path, tuning::Tuning* tuning, content::Refusal* refusal)
+// Reads the tuning of `directory`, `override_path` laid over it when that is not empty (D-XNEH4PPE6B2WOPZU), into `tuning`,
+// and the tuning in force as compact JSON into `json`, in `allocator`, which the caller frees. False, with the reason in
+// `refusal`, if either file is unreadable or refused; `tuning` is then not to be used and `json` is empty.
+fn bool read_tuning(String directory, String override_path, Allocator allocator, tuning::Tuning* tuning, String* json, content::Refusal* refusal)
 {
+	*json = { };
 	@pool()
 	{
 		String path = string::tformat("%s/tuning.json", directory);
 		String? text = read(path);
 		if (catch text) return refuse_unreadable("tuning", path, refusal);
-		if (override_path.len == 0) return tuning::load(text, tuning, refusal);
+		if (override_path.len == 0) return tuning::load_effective(text, null, json, allocator, tuning, refusal);
 		String? partial = read(override_path);
 		if (catch partial) return refuse_unreadable(tuning::OVERRIDE_DOCUMENT, override_path, refusal);
-		return tuning::load_over(text, partial, tuning, refusal);
+		return tuning::load_effective(text, &partial, json, allocator, tuning, refusal);
+	};
+}
+
+// Reads the script at `path` into `script`. False, with the reason in `refusal`, if it is unreadable or refused.
+fn bool read_script(String path, script::Script* script, content::Refusal* refusal)
+{
+	@pool()
+	{
+		String? text = read(path);
+		if (catch text) return refuse_unreadable(script::DOCUMENT, path, refusal);
+		return script::load(text, script, refusal);
 	};
 }
 
@@ -81,7 +95,13 @@ fn bool load_content(String directory, String override_path, tuning::Tuning* tun
 {
 	content::Refusal refusal;
 	// A course the loader refuses stops the game as a bad tuning does.
-	if (!read_tuning(directory, override_path, tuning, &refusal) || !read_look(directory, look, &refusal) || !read_course_of(directory, proving_ground, &refusal))
+	bool tuned;
+	@pool()
+	{
+		String effective;
+		tuned = read_tuning(directory, override_path, tmem, tuning, &effective, &refusal);
+	};
+	if (!tuned || !read_look(directory, look, &refusal) || !read_course_of(directory, proving_ground, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return false;

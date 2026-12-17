@@ -21,6 +21,7 @@
     {"name": "sdl3-test", "command": ["{tasks}/sdl3-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
     {"name": "reuse", "command": ["reuse", "--include-submodules", "lint", "--quiet"], "always": true},
     {"name": "smoke-test", "command": ["{tasks}/smoke-test"], "inputs": ["mise-tasks"]},
+    {"name": "build-identity-test", "command": ["{tasks}/build-identity-test"], "inputs": ["mise-tasks"]},
     {"name": "vehicle-sources-test", "command": ["{tasks}/vehicle-sources-test"], "inputs": ["mise-tasks", "toolchain"]}
   ]
 }
