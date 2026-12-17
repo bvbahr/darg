@@ -33,19 +33,31 @@ pub let LOAD_BYTES = 4 * mem::MB
 // of 64 KB, each with 2000 elements, 2000 markers and more), and a generation's arena is sized for this and the one part
 // that can take the load past it (most_bytes), so a course cannot take more of the arena than that. The figure is a
 // budget of address space, which costs nothing until it is used, and not a measure: the estimate is far above what a load
-// takes (D-QCF22HR2Z5LSFFAQ).
-pub let LOAD_MOST = 256 * mem::MB
+// takes (D-QCF22HR2Z5LSFFAQ). It is 1 GiB because the owner chose to raise the limit, over keeping 256 MiB or tightening the
+// estimate (sheet /opt/coding/share/darg/drive-calls/pomar-course-load.ask.json, 2026-12-17). A generation reserves it, and
+// the part that can pass it, lazily, so it costs address space and no memory until a course uses it; a large course that
+// is admitted can take more real memory and more time to load.
+pub let LOAD_MOST = 1024 * mem::MB
 
 // What the parts of a course read so far hold: the text of their documents and the records they made, copies counted.
 pub struct Held {
-    pub parts:     int,
-    pub text:      int,
-    pub materials: int,
-    pub elements:  int,
-    pub markers:   int,
-    pub starts:    int,
-    pub targets:   int,
-    pub waypoints: int,
+    pub parts:         int,
+    pub text:          int,
+    pub paths:         int,   // the bytes the documents' paths take to write
+    pub materials:     int,
+    pub elements:      int,
+    pub markers:       int,
+    pub starts:        int,
+    pub targets:       int,
+    pub waypoints:     int,
+    pub route_legs:    int,   // the legs a target's route is checked over, and the turns
+    pub route_paths:   int,   // the waypoint paths written while the routes are checked
+    pub route_corners: int,   // the corners of a box the routes are checked with
+}
+
+// Nothing read.
+pub fn Held.empty() -> Held {
+    return Held(parts = 0, text = 0, paths = 0, materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0, route_legs = 0, route_paths = 0, route_corners = 0)
 }
 
 // A growing array leaves its smaller buffers behind in an arena, so it takes at most twice the one it ends as, which
@@ -57,10 +69,41 @@ let ALIGN_MOST = 64
 let ID_BYTES   = 4 * (course::ID_LONGEST + course::COPY_SUFFIX + ALIGN_MOST)
 let NAME_BYTES = 4 * (#sizeof(Str) + #sizeof(course::Origin) + ALIGN_MOST)
 
-// What reading one document takes beside its text and its parse: the path it is read under, which fmt grows, and the buffer
-// it is read into, which is the most a document may be and a byte, whatever the file's length (documents::read_document
-// asks for that many, and the buffer keeps its capacity).
-let READ_BYTES = (4 * 256) + reader::DOCUMENT_MOST + 1 + ALIGN_MOST
+// What reading one document takes beside its text and its parse: the buffer it is read into, which is the most a document
+// may be and a byte, whatever the file's length (documents::read_document asks for that many, and the buffer keeps its
+// capacity).
+let READ_BYTES = reader::DOCUMENT_MOST + 1 + ALIGN_MOST
+
+// The bytes the paths a document is read under take: the part's name under the course's folder, and that under the content
+// folder `folder_len` bytes long, each a text that fmt grows by doubling, past an alignment. The length of the folder is
+// the real one, as content_files::bytes counts it.
+fn path_bytes(folder_len: int, file_len: int) -> int {
+    return 4 * (((COURSE_FOLDER.len() + 1) + file_len + ALIGN_MOST) + (folder_len + 1 + COURSE_FOLDER.len() + 1 + file_len + ALIGN_MOST))
+}
+
+// What a copy a `repeat` makes takes in the array of the copies, which is grown from its count: an id and a position.
+let COPY_BYTES = 4 * (#sizeof(Str) + (3 * #sizeof(f32)))
+
+// What a material takes in the array of the ids assemble checks them against, which is sorted in place.
+let DEFINED_BYTES = 4 * #sizeof(Str)
+
+// What a waypoint's path, as the checks of a route write it, takes: "waypoints[", at most two digits and "].position",
+// a text fmt grows by doubling past an alignment.
+let PATH_BYTES = 4 * ((10 + 2 + 10) + ALIGN_MOST)
+
+// The least text a waypoint takes in a document, `{"position":[0,0,0],"speed":1},`, and a point of a hull, `[0,0,0],`, which
+// bound how many a document of the most bytes can hold.
+let WAYPOINT_TEXT_LEAST = 31
+let POINT_TEXT_LEAST    = 8
+
+// What the override's merge of one document takes beyond the parses the text is charged: the document it makes is written
+// as text before it is held to the length of a document, and each value of the base and of the override has its path
+// written. A value takes two bytes of text at least, so a document of the most bytes holds half as many values; its
+// encoding takes at most 24 bytes a value (a number's, a string's byte takes six), written by fmt, which doubles; and a path
+// in the surfaces, which have no value deeper than their entries' fields, is at most the longest of those.
+let MERGED_TEXT_MOST   = 24 * 2 * reader::DOCUMENT_MOST
+let MERGE_PATH_LONGEST = 80
+let MERGE_BYTES = (4 * MERGED_TEXT_MOST) + (2 * 2 * (reader::DOCUMENT_MOST / 2) * 4 * (MERGE_PATH_LONGEST + ALIGN_MOST))
 
 // What the load keeps of the assembly, whatever the parts hold: the arrays of the course it starts as and the maps that
 // check its ids, all of them grown from the capacities assemble gives them (content/course/assemble.pmr), which a part that
@@ -79,48 +122,155 @@ fn charged_text(file: Str, text: int) -> int {
     return text
 }
 
-// What reading the document `text` of a part adds to what is held, and the records of `part` it made.
-fn Held.with(held: Held, part: course::Part, text: int) -> Held {
-    let mut waypoints = held.waypoints
-    for target in part.targets {
-        set waypoints += target.waypoints.len()
+// Whether the shape is a box, whose corners a check writes; the points of a hull are the shape's own.
+fn is_box(shape: course::Shape) -> bool {
+    if shape as course::Shape.{
+        Box  => return true
+        Hull => return false
+    }
+}
+
+// The points a check goes over for the shape.
+fn points_in(shape: course::Shape) -> int {
+    if shape as course::Shape.{
+        Box  => return 8
+        Hull => return shape.points.len()
+    }
+}
+
+// What the checks of the routes of `targets` go over, at most: a route of W waypoints has at most 2W legs (a ping-pong goes
+// forward and back) and as many turns. Each leg is faced at both ends, and a path is written for each; a target that
+// collides turns in place at each turn, and writes a path for each point of its shape that the turn sweeps, at most all of
+// them. A box writes its corners for each of those checks.
+fn Held.routed(held: Held, targets: []course::Target) -> Held {
+    let mut legs    = held.route_legs
+    let mut paths   = held.route_paths
+    let mut corners = held.route_corners
+    for target in targets {
+        let most   = 2 * target.waypoints.len()
+        let points = points_in(target.shape)
+        set legs  += most
+        set paths += 2 * most
+        if target.collides {
+            set paths += most * points
+        }
+        if is_box(target.shape) {
+            set corners += (2 * most) + (if target.collides then most else 0)
+        }
     }
     return Held(
-        parts     = held.parts + 1,
-        text      = held.text + text,
-        materials = held.materials + part.materials.len(),
-        elements  = held.elements + part.elements.len(),
-        markers   = held.markers + part.markers.len(),
-        starts    = held.starts + part.starts.len(),
-        targets   = held.targets + part.targets.len(),
-        waypoints = waypoints,
+        parts         = held.parts,
+        text          = held.text,
+        paths         = held.paths,
+        materials     = held.materials,
+        elements      = held.elements,
+        markers       = held.markers,
+        starts        = held.starts,
+        targets       = held.targets,
+        waypoints     = held.waypoints,
+        route_legs    = legs,
+        route_paths   = paths,
+        route_corners = corners,
     )
 }
 
-// At most the bytes loading what is held takes: the buffer each document is read into, whatever its text; each document's
-// text, its read through the source with an override (as many as content_files::bytes counts, four of the parse a byte
-// takes at most), and the points of a hull, which a byte of text cannot hold more than one of; the records, each held
-// GROWTH times with its id and its key, and the corners of each body's shape; and what the assembly starts as.
+// What reading a document of `text` bytes, charged as `charged_text` says, under a path of `path` bytes adds to what is held.
+fn Held.reading(held: Held, text: int, path: int) -> Held {
+    return Held(
+        parts         = held.parts + 1,
+        text          = held.text + text,
+        paths         = held.paths + path,
+        materials     = held.materials,
+        elements      = held.elements,
+        markers       = held.markers,
+        starts        = held.starts,
+        targets       = held.targets,
+        waypoints     = held.waypoints,
+        route_legs    = held.route_legs,
+        route_paths   = held.route_paths,
+        route_corners = held.route_corners,
+    )
+}
+
+// What reading the part `part` of a document of `text` bytes under a path of `path` bytes adds to what is held: the document
+// and the records it made.
+fn Held.with(held: Held, part: course::Part, text: int, path: int) -> Held {
+    let read = Held.reading(held, text, path)
+    let mut waypoints = read.waypoints
+    for target in part.targets {
+        set waypoints += target.waypoints.len()
+    }
+    let counted = Held(
+        parts         = read.parts,
+        text          = read.text,
+        paths         = read.paths,
+        materials     = read.materials + part.materials.len(),
+        elements      = read.elements + part.elements.len(),
+        markers       = read.markers + part.markers.len(),
+        starts        = read.starts + part.starts.len(),
+        targets       = read.targets + part.targets.len(),
+        waypoints     = waypoints,
+        route_legs    = read.route_legs,
+        route_paths   = read.route_paths,
+        route_corners = read.route_corners,
+    )
+    return Held.routed(counted, part.targets.slice(0, part.targets.len()))
+}
+
+// At most the bytes loading what is held takes: the buffer each document is read into, whatever its text, and the path it
+// is read under; each document's text, its read through the source with an override (as many as content_files::bytes
+// counts, four of the parse a byte takes at most), and the points of a hull, which a byte of text cannot hold more than one
+// of; the records, each held GROWTH times with its id and its key, the corners of each body's shape, its copies and, for a
+// material, its place among the ids; the checks of the routes; and what the assembly and the override's merge start as.
 pub fn bytes(held: Held) -> int {
-    let documents = (held.parts * READ_BYTES) + (held.text * (1 + (4 * reader::READ_PER_BYTE) + (3 * #sizeof(f32))))
-    let bodies    = (held.elements * #sizeof(course::Element)) + (held.markers * #sizeof(course::Marker)) + (held.targets * #sizeof(course::Target))
-    let kept      = (GROWTH * (bodies + (held.materials * #sizeof(course::Material)) + (held.starts * #sizeof(course::Start))))
-    let named = (held.materials + held.elements + held.markers + held.starts + held.targets) * (ID_BYTES + NAME_BYTES)
-    let corners   = (held.elements + held.markers + held.targets) * CORNERS_BYTES
-    return ASSEMBLED_BYTES + documents + kept + named + corners + (4 * held.waypoints * #sizeof(course::Waypoint))
+    let documents = (held.parts * READ_BYTES) + held.paths + (held.text * (1 + (4 * reader::READ_PER_BYTE) + (3 * #sizeof(f32))))
+    return ASSEMBLED_BYTES + MERGE_BYTES + documents + record_bytes(held) + route_bytes(held)
 }
 
-// What one part may add at most, by the format's own limits: a document of the most bytes, and of every kind of record
-// the most a part may have, every target with the most waypoints.
-pub fn Held.of_most_part() -> Held {
-    let most = course::MAX_ELEMENTS
-    return Held(parts = 1, text = reader::DOCUMENT_MOST + 1, materials = most, elements = most, markers = most, starts = most, targets = most, waypoints = most * course::WAYPOINTS_MOST)
+// What the records of what is held take: each held GROWTH times with its id and its key, the corners of each body's shape,
+// its copies and, for a material, its place among the ids, and the waypoints.
+fn record_bytes(held: Held) -> int {
+    let bodies  = (held.elements * #sizeof(course::Element)) + (held.markers * #sizeof(course::Marker)) + (held.targets * #sizeof(course::Target))
+    let kept    = (GROWTH * (bodies + (held.materials * #sizeof(course::Material)) + (held.starts * #sizeof(course::Start))))
+    let named   = (held.materials + held.elements + held.markers + held.starts + held.targets) * (ID_BYTES + NAME_BYTES)
+    let corners = (held.elements + held.markers + held.targets) * (CORNERS_BYTES + COPY_BYTES)
+    return kept + named + corners + (held.materials * DEFINED_BYTES) + (4 * held.waypoints * #sizeof(course::Waypoint))
 }
 
-// The bytes a generation keeps for the load of a course: what it may be estimated to take, and the part that can take it
-// past, which is read before the load can see it does.
-pub fn most_bytes() -> int {
-    return LOAD_MOST + bytes(Held.of_most_part())
+// What the checks of the routes of what is held take: the legs and turns, the paths and the corners.
+fn route_bytes(held: Held) -> int {
+    return (held.route_legs * (#sizeof(course::Leg) + #sizeof(course::Turn))) + (held.route_paths * PATH_BYTES) + (held.route_corners * CORNERS_BYTES)
+}
+
+// What one part may add at most, by the format's own limits, in a content folder `folder_len` bytes long: a document of the
+// most bytes, under the longest name a root can hold, and of every kind of record the most a part may have, every target
+// with the most waypoints. The checks of the routes are bounded by the text: a target takes the most waypoints and the most
+// points of a hull at least as much text as they need, so a document holds that many targets at most, each with
+// routes of the most legs, every point swept by every turn.
+pub fn Held.of_most_part(folder_len: int) -> Held {
+    let most    = course::MAX_ELEMENTS
+    let legs    = 2 * course::WAYPOINTS_MOST
+    let targets = reader::DOCUMENT_MOST / ((course::WAYPOINTS_MOST * WAYPOINT_TEXT_LEAST) + (course::HULL_POINTS_MOST * POINT_TEXT_LEAST))
+    return Held(
+        parts         = 1,
+        text          = reader::DOCUMENT_MOST + 1,
+        paths         = path_bytes(folder_len, reader::DOCUMENT_MOST),
+        materials     = most,
+        elements      = most,
+        markers       = most,
+        starts        = most,
+        targets       = most,
+        waypoints     = most * course::WAYPOINTS_MOST,
+        route_legs    = targets * legs,
+        route_paths   = targets * ((2 * legs) + (legs * course::HULL_POINTS_MOST)),
+        route_corners = (reader::DOCUMENT_MOST / (course::WAYPOINTS_MOST * WAYPOINT_TEXT_LEAST)) * 3 * legs,
+    )
+}
+
+// The bytes a generation keeps for the load of a course in a content folder `folder_len` bytes long: what it may be
+// estimated to take, and the part that can take it past, which is read before the load can see it does.
+pub fn most_bytes(folder_len: int) -> int {
+    return LOAD_MOST + bytes(Held.of_most_part(folder_len))
 }
 
 // A course whose parts, as far as they have been read, take more to load than the load keeps (LOAD_MOST): the load stops
@@ -152,11 +302,11 @@ pub fn load_course(allocator: *mut mem::Allocator, source: *tuning_source::Sourc
         return NoSurfaces(parts = named)
     }
     let mut parts = Array[course::Part].with_cap(mut allocator, root.parts.len())
-    let mut held  = Held(parts = 1, text = charged_text(course::ROOT_FILE, root_text.len()), materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0)
+    let mut held  = Held.reading(Held.empty(), charged_text(course::ROOT_FILE, root_text.len()), path_bytes(source.folder.len(), course::ROOT_FILE.len()))
     for file in root.parts {
         let text = read_in(source, mut allocator, file)          orelse return
         let part = course::Part.parse(mut allocator, file, text) orelse return
-        set held = Held.with(held, part, charged_text(file, text.len()))
+        set held = Held.with(held, part, charged_text(file, text.len()), path_bytes(source.folder.len(), file.len()))
         if bytes(held) > LOAD_MOST {
             return CourseTooBig(part = file, needs = bytes(held), most = LOAD_MOST)
         }

@@ -20,6 +20,8 @@ pub enum Kind {
     ElementsAndMarkers,   // that and as many markers
     Records,              // a document filled to its limit with starts, materials, targets and hulls
     Padded,               // a document of no records, as long as a document may be, of spaces
+    Everything,           // Records, with the repeated elements and markers of the first two besides
+    Routes,               // targets of the most waypoints that collide and go back and forth, as many as a document holds
 }
 
 // The elements, or markers, one part of the repeating kinds makes.
@@ -28,9 +30,8 @@ pub let ELEMENTS = course::MAX_ELEMENTS
 // The room a document keeps free of the most a document may be, for the tail that closes it.
 let TAIL = 1024
 
-fn repeated(allocator: *mut mem::Allocator, what: Str, number: int, z: int) -> Str {
+fn repeated(allocator: *mut mem::Allocator, what: Str, number: int, z: int, records: int) -> Str {
     let mut text = ""
-    let records = course::MAX_ELEMENTS / course::REPEAT_MOST
     for record in 0..records {
         let shape = if what == "elements" {
             "\"material\": \"concrete\", \"shape\": {\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}"
@@ -53,42 +54,103 @@ fn hull_points(allocator: *mut mem::Allocator) -> Str {
 
 // The part `number` as a document of `kind`.
 fn part_text(allocator: *mut mem::Allocator, number: int, kind: Kind) -> Str {
-    let z = 250 + number
-    if kind == Kind.Records {
-        return records_text(mut allocator, number)
+    return if kind as Kind.{
+        Elements           => repeating_text(mut allocator, number, markers = false)
+        ElementsAndMarkers => repeating_text(mut allocator, number, markers = true)
+        Records            => records_text(mut allocator, number, 0)
+        Everything         => records_text(mut allocator, number, EVERYTHING_REPEATS)
+        Routes             => routes_text(mut allocator, number)
+        Padded             => padded_text(mut allocator)
     }
-    if kind == Kind.Padded {
-        let head = "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": []}"
-        let mut spaces = " "
-        for _ in 0..16 {
-            set spaces = fmt(mut allocator, "${spaces}${spaces}")
-        }
-        return fmt(mut allocator, "${head}${spaces.slice(0, reader::DOCUMENT_MOST - head.len() - 1)}\n")
-    }
-    let markers = if kind == Kind.ElementsAndMarkers then repeated(mut allocator, "markers", number, z) else ""
-    return fmt(mut allocator, "{\"materials\": [], \"elements\": [${repeated(mut allocator, "elements", number, z)}], \"markers\": [${markers}], \"starts\": [], \"targets\": []}\n")
 }
 
-// A document filled to the most one may be with starts, materials, targets and hulls in turn.
-fn records_text(allocator: *mut mem::Allocator, number: int) -> Str {
+// A document of valid records of nothing, as long as a document may be, the rest of spaces.
+fn padded_text(allocator: *mut mem::Allocator) -> Str {
+    let head = "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": []}"
+    let mut spaces = " "
+    for _ in 0..16 {
+        set spaces = fmt(mut allocator, "${spaces}${spaces}")
+    }
+    return fmt(mut allocator, "${head}${spaces.slice(0, reader::DOCUMENT_MOST - head.len() - 1)}\n")
+}
+
+// A document of the most elements, and of the most markers if `markers`, by as few records as repeats allow.
+fn repeating_text(allocator: *mut mem::Allocator, number: int, markers: bool) -> Str {
+    let z      = 250 + number
+    let all    = course::MAX_ELEMENTS / course::REPEAT_MOST
+    let marked = if markers then repeated(mut allocator, "markers", number, z, all) else ""
+    return fmt(mut allocator, "{\"materials\": [], \"elements\": [${repeated(mut allocator, "elements", number, z, all)}], \"markers\": [${marked}], \"starts\": [], \"targets\": []}\n")
+}
+
+// The records of repeats a part of everything holds, which leave room under the most elements a part may have for the hulls
+// that fill the rest of the document.
+let EVERYTHING_REPEATS = 9
+
+// A document filled to the most one may be with starts, materials, targets and hulls in turn, and, when `repeats` is more
+// than none, with that many records of repeated elements and of repeated markers.
+fn records_text(allocator: *mut mem::Allocator, number: int, repeats: int) -> Str {
     let points = hull_points(mut allocator)
-    let room   = reader::DOCUMENT_MOST - TAIL
+    let room   = reader::DOCUMENT_MOST - TAIL - (2 * repeats * 300)
     let mut materials = String.with_cap(mut allocator, room)
     let mut elements  = String.with_cap(mut allocator, room)
     let mut starts    = String.with_cap(mut allocator, room)
     let mut targets   = String.with_cap(mut allocator, room)
-    let mut k         = 0
+    let mut made      = 0
+    let z                 = 250 + number
+    let repeated_elements = if repeats > 0 {
+        fmt(mut allocator, "${repeated(mut allocator, "elements", number, z, repeats)},")
+    } else {
+        ""
+    }
+    let repeated_markers = if repeats > 0 then repeated(mut allocator, "markers", number, z, repeats) else ""
     while (materials.len() + elements.len() + starts.len() + targets.len()) < (room - 2048) {
-        let comma = if k == 0 then "" else ","
-        mut materials.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"m${number}_${k}\", \"friction\": 0.5, \"restitution\": 0.1, \"rolling_resistance\": 0.01, \"color\": [0.5, 0.5, 0.5]}"))
-        mut starts.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"s${number}_${k}\", \"note\": \"a start\", \"position\": [0.0, 5.0, 300.0], \"yaw_deg\": 0.0, \"speed\": 0.0}"))
-        mut targets.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"t${number}_${k}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}, \"mode\": \"loop\", \"collides\": false, \"waypoints\": [{\"position\": [0.0, 5.0, 300.0], \"speed\": 1.0}, {\"position\": [10.0, 5.0, 300.0], \"speed\": 1.0}]}"))
-        if (k % 8) == 0 {
-            mut elements.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\": \"h${number}_${k}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"hull\", \"points\": [${points}]}, \"position\": [0.0, 5.0, 300.0]}"))
+        let comma = if made == 0 then "" else ","
+        mut materials.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"m${number}_${made}\", \"friction\": 0.5, \"restitution\": 0.1, \"rolling_resistance\": 0.01, \"color\": [0.5, 0.5, 0.5]}"))
+        mut starts.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"s${number}_${made}\", \"note\": \"a start\", \"position\": [0.0, 5.0, 300.0], \"yaw_deg\": 0.0, \"speed\": 0.0}"))
+        mut targets.push_str(mut allocator, fmt(mut allocator, "${comma}{\"id\": \"t${number}_${made}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}, \"mode\": \"loop\", \"collides\": false, \"waypoints\": [{\"position\": [0.0, 5.0, 300.0], \"speed\": 1.0}, {\"position\": [10.0, 5.0, 300.0], \"speed\": 1.0}]}"))
+        if (made % 8) == 0 {
+            mut elements.push_str(mut allocator, fmt(mut allocator, "${if made == 0 then "" else ","}{\"id\": \"h${number}_${made}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"hull\", \"points\": [${points}]}, \"position\": [0.0, 5.0, 300.0]}"))
         }
+        set made += 1
+    }
+    return fmt(mut allocator, "{\"materials\": [${materials.as_str()}], \"elements\": [${repeated_elements}${elements.as_str()}], \"markers\": [${repeated_markers}], \"starts\": [${starts.as_str()}], \"targets\": [${targets.as_str()}]}\n")
+}
+
+// A document of targets that are dense in what their routes' checks do: each collides and goes back and forth between two
+// waypoints through the most waypoints a route may have, so every leg turns the target right round, in a shape of 128
+// points or a box in turn, filled to the most a document may be.
+fn routes_text(allocator: *mut mem::Allocator, number: int) -> Str {
+    let points = hull_points(mut allocator)
+    let mut waypoints = ""
+    for k in 0..course::WAYPOINTS_MOST {
+        set waypoints = fmt(mut allocator, "${waypoints}${if k == 0 then "" else ","}{\"position\": [${if (k % 2) == 0 then "0.0" else "10.0"}, 5.0, 300.0], \"speed\": 1.0}")
+    }
+    let mut targets = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    let mut k       = 0
+    while (targets.len() + 8192) < (reader::DOCUMENT_MOST - TAIL) {
+        let shape = if (k % 2) == 0 {
+            fmt(mut allocator, "{\"kind\": \"hull\", \"points\": [${points}]}")
+        } else {
+            "{\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}"
+        }
+        mut targets.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\": \"r${number}_${k}\", \"material\": \"concrete\", \"shape\": ${shape}, \"mode\": \"pingpong\", \"collides\": true, \"waypoints\": [${waypoints}]}"))
         set k += 1
     }
-    return fmt(mut allocator, "{\"materials\": [${materials.as_str()}], \"elements\": [${elements.as_str()}], \"markers\": [], \"starts\": [${starts.as_str()}], \"targets\": [${targets.as_str()}]}\n")
+    return fmt(mut allocator, "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": [${targets.as_str()}]}\n")
+}
+
+// A document of one such target, a hull or a box: what the checks of one route take, alone.
+pub fn route_part(allocator: *mut mem::Allocator, hull: bool) -> Str {
+    let mut waypoints = ""
+    for k in 0..course::WAYPOINTS_MOST {
+        set waypoints = fmt(mut allocator, "${waypoints}${if k == 0 then "" else ","}{\"position\": [${if (k % 2) == 0 then "0.0" else "10.0"}, 5.0, 300.0], \"speed\": 1.0}")
+    }
+    let shape = if hull {
+        fmt(mut allocator, "{\"kind\": \"hull\", \"points\": [${hull_points(mut allocator)}]}")
+    } else {
+        "{\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}"
+    }
+    return fmt(mut allocator, "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": [{\"id\": \"r\", \"material\": \"concrete\", \"shape\": ${shape}, \"mode\": \"pingpong\", \"collides\": true, \"waypoints\": [${waypoints}]}]}\n")
 }
 
 // A folder holding the shipped content, its course naming `extra` more parts of `kind`, up to the room the root has for
@@ -127,6 +189,21 @@ pub fn crowded(allocator: *mut mem::Allocator, folder: Str) -> Str {
     }
     override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"materials\": [", fmt(mut allocator, "\"materials\": [${added.as_str()}"))
     return fmt(mut allocator, "{\"course/surfaces.json\": {\"materials\": [${over.as_str()}]}}")
+}
+
+// The surfaces of `folder` given 130 starts, each with a note of 80 backspaces written as `\b`, compact: the document is
+// about 30 KB on disk, and the encoder of the tuning source writes each backspace as six bytes, so what it writes of it is
+// more than a document may be.
+pub fn escaped(allocator: *mut mem::Allocator, folder: Str) {
+    let mut note = "\\b\\b\\b\\b\\b"
+    for _ in 0..4 {
+        set note = fmt(mut allocator, "${note}${note}")
+    }
+    let mut starts = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    for k in 0..130 {
+        mut starts.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\":\"b${k}\",\"note\":\"${note}\",\"position\":[0.0,5.0,300.0],\"yaw_deg\":0.0,\"speed\":0.0}"))
+    }
+    override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"starts\": []", fmt(mut allocator, "\"starts\": [${starts.as_str()}]"))
 }
 
 // The surfaces of `folder` with spaces laid in, so the text of the document is much longer than what it says.
