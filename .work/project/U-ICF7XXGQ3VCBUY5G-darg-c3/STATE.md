@@ -103,3 +103,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: merged W PR 6 (#70) and S3 PR 4 (#71) into c3, gates green on the merge (349+4, 74); W PR 7 ready after the match-torque ruling (W6.3 passes at both heights), PR #73 in CI; W PR 8 and 9 ready, waiting on W PR 7; W PR 10 fixing review; W PR 11 (W12 tilt) and W PR 12 (W11 obstacles) started
 - 2026-12-17 drive: merged W PR 7 (#73) into c3, gates green (364+4, 84); c3-w6-slab-drive marked applied; W PR 8, 9 and 10 ready, opened as #74, #75, #76
 - 2026-12-17 drive: W PR 9 (#75) merged into c3 after c3 was merged into it and CI passed; W PRs 8 and 10 rebased on c3 for CI; W PRs 11 to 13 and S3 PR 5 in review fixes; c3-s3-prop-spawn asked of the owner
+- 2026-12-17 drive: W PR 8 (#74) merged into c3, gates green (365+4, 94); W PR 12's shared trace check (motion::contiguous) in its third review; W PRs 11 and 13 and S3 PR 5 fixing review findings
