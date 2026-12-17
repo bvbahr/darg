@@ -98,22 +98,31 @@ fn void the_lean_is_the_angle_from_the_grounds_normal() @test
 
 // ---- the reading of a run ----
 
-// The state at `time`, the chassis at `x` and turned by `bank` about its forward.
-fn harness::Sample sample_at(float time, float x, float bank)
+const int HZ = 60;
+
+// The state of step `tick` at HZ, the chassis at `x` and turned by `bank` about its forward.
+fn harness::Sample sample_at(int tick, float x, float bank)
 {
-	harness::Sample sample = { .time = time };
+	harness::Sample sample = { .tick = tick, .time = harness::time_of(tick, HZ) };
 	sample.chassis.p = { x, 0.0f, 0.0f };
 	sample.chassis.q = turn(harness::AHEAD, bank);
 	return sample;
 }
 
-// A run of samples every half second to `seconds`, the chassis moving along x as `x` of the time and turned by `bank` at the end.
+// A run of every step to `seconds`, the chassis moving along x as `speed` of the time and turned by `bank` at the end.
 fn List{harness::Sample} run_of(float seconds, float speed, float bank)
 {
 	List{harness::Sample} trace;
 	trace.tinit();
-	for (int i = 0; (float)i * 0.5f <= seconds + 0.01f; i++) trace.push(sample_at((float)i * 0.5f, speed * (float)i * 0.5f, (float)i * 0.5f >= seconds ? bank : 0.0f));
+	int last = (int)(seconds * (float)HZ + 0.5f);
+	for (int i = 0; i <= last; i++) trace.push(sample_at(i, speed * harness::time_of(i, HZ), i == last ? bank : 0.0f));
 	return trace;
+}
+
+// Whether `tilt::read` finds `trace` a whole run of the 3 s, settled at 1 s.
+fn tilt::Reading read_of(List{harness::Sample}* trace, float[<3>] normal)
+{
+	return tilt::read(trace, normal, HZ, 3.0f, 1.0f);
 }
 
 const float[<3>] LEVEL = { 0.0f, 1.0f, 0.0f };
@@ -123,14 +132,14 @@ fn void a_run_is_read_for_its_lean_and_its_drift_after_the_settle() @test
 	@pool()
 	{
 		List{harness::Sample} trace = run_of(3.0f, 2.0f, 0.4f);
-		tilt::Reading reading = tilt::read(&trace, LEVEL, 3.0f, 1.0f);
+		tilt::Reading reading = read_of(&trace, LEVEL);
 		assert(reading.complete && reading.finite, "a run to the end of its time is incomplete or not finite");
 		assert(near(reading.lean, motion::degrees(0.4f), 0.001f), "the lean is %g degrees, not those of 0.4 rad", reading.lean);
 		assert(near(reading.peak, motion::degrees(0.4f), 0.001f), "the largest lean is %g degrees", reading.peak);
 		assert(near(reading.drift, 4.0f), "the drift from 1 s to 3 s at 2 m/s is %g m, not 4", reading.drift);
 		// The lean is from the normal it is given: a chassis banked to the ground it stands on leans nothing from it.
 		float[<3>] banked = maths::rotate(turn(harness::AHEAD, 0.4f), LEVEL);
-		tilt::Reading on_it = tilt::read(&trace, banked, 3.0f, 1.0f);
+		tilt::Reading on_it = read_of(&trace, banked);
 		assert(near(on_it.lean, 0.0f, 0.001f), "a chassis on the ground it is banked to leans %g degrees from it", on_it.lean);
 		assert(on_it.peak > 0.0f, "the largest lean ignores the start's, where the chassis is level to the world");
 	};
@@ -142,15 +151,17 @@ fn void a_short_or_empty_run_has_no_reading() @test
 	{
 		List{harness::Sample} empty;
 		empty.tinit();
-		assert(!tilt::read(&empty, LEVEL, 3.0f, 1.0f).complete, "an empty run reads as complete");
+		assert(!read_of(&empty, LEVEL).complete, "an empty run reads as complete");
 		List{harness::Sample} start_only;
 		start_only.tinit();
-		start_only.push(sample_at(0.0f, 0.0f, 0.0f));
-		assert(!tilt::read(&start_only, LEVEL, 3.0f, 1.0f).complete, "a run of its starting state alone reads as complete");
+		start_only.push(sample_at(0, 0.0f, 0.0f));
+		assert(!read_of(&start_only, LEVEL).complete, "a run of its starting state alone reads as complete");
 		List{harness::Sample} short_run = run_of(2.0f, 2.0f, 0.4f);
-		assert(!tilt::read(&short_run, LEVEL, 3.0f, 1.0f).complete, "a run of 2 s of the 3 s reads as complete");
+		assert(!read_of(&short_run, LEVEL).complete, "a run of 2 s of the 3 s reads as complete");
 		List{harness::Sample} whole = run_of(3.0f, 2.0f, 0.4f);
-		assert(tilt::read(&whole, LEVEL, 3.0f, 1.0f).complete, "a run of the 3 s reads as short");
+		assert(read_of(&whole, LEVEL).complete, "a run of the 3 s reads as short");
+		assert(!tilt::read(&whole, LEVEL, HZ, 3.0f, 4.0f).complete, "a settle after the run's end reads as complete");
+		assert(!tilt::read(&whole, LEVEL, HZ, 3.0f, -1.0f).complete, "a settle before the run's start reads as complete");
 	};
 }
 
@@ -161,10 +172,10 @@ fn void a_run_with_a_number_that_is_not_finite_is_not_finite() @test
 		List{harness::Sample} trace = run_of(3.0f, 2.0f, 0.4f);
 		float zero = 0.0f;
 		trace[2].wheels[1].friction_force.y = zero / zero;
-		assert(!tilt::read(&trace, LEVEL, 3.0f, 1.0f).finite, "a run with a friction force that is not a number reads as finite");
+		assert(!read_of(&trace, LEVEL).finite, "a run with a friction force that is not a number reads as finite");
 		List{harness::Sample} velocity = run_of(3.0f, 2.0f, 0.4f);
 		velocity[1].angular_velocity.x = 1.0f / zero;
-		assert(!tilt::read(&velocity, LEVEL, 3.0f, 1.0f).finite, "a run with an infinite spin reads as finite");
+		assert(!read_of(&velocity, LEVEL).finite, "a run with an infinite spin reads as finite");
 	};
 }
 
@@ -175,46 +186,73 @@ fn void a_trace_that_lacks_what_the_reading_needs_is_incomplete() @test
 		// The last sample alone, upright and at the run's end: its drift would be read from itself.
 		List{harness::Sample} last_only;
 		last_only.tinit();
-		last_only.push(sample_at(3.0f, 0.0f, 0.0f));
-		assert(!tilt::read(&last_only, LEVEL, 3.0f, 1.0f).complete, "a trace of one sample at 3 s reads as complete");
+		last_only.push(sample_at(180, 0.0f, 0.0f));
+		assert(!read_of(&last_only, LEVEL).complete, "a trace of one sample at 3 s reads as complete");
 		float zero = 0.0f;
 		List{harness::Sample} not_a_time = run_of(3.0f, 2.0f, 0.4f);
 		not_a_time[not_a_time.len() - 1].time = zero / zero;
-		assert(!tilt::read(&not_a_time, LEVEL, 3.0f, 1.0f).complete, "a trace whose last time is not a number reads as complete");
+		assert(!read_of(&not_a_time, LEVEL).complete, "a trace whose last time is not a number reads as complete");
 		List{harness::Sample} middle = run_of(3.0f, 2.0f, 0.4f);
 		middle[3].time = zero / zero;
-		assert(!tilt::read(&middle, LEVEL, 3.0f, 1.0f).complete, "a trace with a time in it that is not a number reads as complete");
-		List{harness::Sample} no_settle;
-		no_settle.tinit();
-		foreach (&sample : run_of(3.0f, 2.0f, 0.4f))
-		{
-			if (math::abs(sample.time - 1.0f) > 0.01f) no_settle.push(*sample);
-		}
-		assert(no_settle.len() > 2, "the trace without its sample at 1 s is nearly empty");
-		assert(!tilt::read(&no_settle, LEVEL, 3.0f, 1.0f).complete, "a trace with no sample at 1 s reads as complete");
+		assert(!read_of(&middle, LEVEL).complete, "a trace with a time in it that is not a number reads as complete");
 		List{harness::Sample} no_start;
 		no_start.tinit();
 		foreach (&sample : run_of(3.0f, 2.0f, 0.4f))
 		{
-			if (sample.time > 0.01f) no_start.push(*sample);
+			if (sample.tick > 0) no_start.push(*sample);
 		}
-		assert(!tilt::read(&no_start, LEVEL, 3.0f, 1.0f).complete, "a trace with no starting state reads as complete");
+		assert(!read_of(&no_start, LEVEL).complete, "a trace with no starting state reads as complete");
 	};
 }
 
-fn void the_drift_is_read_from_the_sample_the_check_took_for_the_settles() @test
+// A run of the 3 s without the sample of the step `tick`.
+fn List{harness::Sample} run_without(int tick)
+{
+	List{harness::Sample} trace;
+	trace.tinit();
+	foreach (&sample : run_of(3.0f, 2.0f, 0.4f))
+	{
+		if (sample.tick != tick) trace.push(*sample);
+	}
+	return trace;
+}
+
+fn void a_trace_with_a_gap_or_out_of_order_is_incomplete() @test
 {
 	@pool()
 	{
-		// The sample at 0.9995 s is the settle's within the slack, and the drift is from it: 1 m, not from the last sample's own.
-		List{harness::Sample} trace;
-		trace.tinit();
-		trace.push(sample_at(0.0f, 0.0f, 0.0f));
-		trace.push(sample_at(0.9995f, 0.0f, 0.0f));
-		trace.push(sample_at(3.0f, 1.0f, 0.0f));
-		tilt::Reading reading = tilt::read(&trace, LEVEL, 3.0f, 1.0f);
-		assert(reading.complete, "a trace with its sample 0.5 ms from the settle reads as incomplete");
-		assert(near(reading.drift, 1.0f), "the drift is %g m, not 1 m from the settle's sample", reading.drift);
+		// The settle's own sample missing, and an intermediate one: the run's ends and its length alone would pass.
+		List{harness::Sample} no_settle = run_without(60);
+		assert(no_settle.len() > 2, "the trace without its sample at 1 s is nearly empty");
+		assert(!read_of(&no_settle, LEVEL).complete, "a trace with no sample at 1 s reads as complete");
+		List{harness::Sample} gap = run_without(100);
+		assert(!read_of(&gap, LEVEL).complete, "a trace with a step missing reads as complete");
+		// Two samples in the other order, the times still every step's own: the drift's settle would be the later one's.
+		List{harness::Sample} unordered = run_of(3.0f, 2.0f, 0.4f);
+		harness::Sample earlier = unordered[59];
+		unordered[59] = unordered[60];
+		unordered[60] = earlier;
+		assert(!read_of(&unordered, LEVEL).complete, "a trace with two samples out of order reads as complete");
+		// A step repeated and another missing: as many samples as the run's, and the ends and the settle where they belong.
+		List{harness::Sample} repeated = run_of(3.0f, 2.0f, 0.4f);
+		repeated[100] = repeated[99];
+		assert(!read_of(&repeated, LEVEL).complete, "a trace with a step repeated and one missing reads as complete");
+	};
+}
+
+fn void the_settle_is_the_step_nearest_its_time_and_no_other() @test
+{
+	@pool()
+	{
+		// x holds 0 before the settle, 1 at it, 2 after it and 4 at the end: the drift is 3 m from the settle's step alone.
+		List{harness::Sample} trace = run_of(3.0f, 0.0f, 0.0f);
+		foreach (i, &sample : trace)
+		{
+			sample.chassis.p.x = i < 60 ? 0.0f : (i == 60 ? 1.0f : (i < 180 ? 2.0f : 4.0f));
+		}
+		tilt::Reading reading = read_of(&trace, LEVEL);
+		assert(reading.complete, "a whole run reads as incomplete");
+		assert(near(reading.drift, 3.0f), "the drift is %g m, not 3 m from the step at 1 s", reading.drift);
 	};
 }
 

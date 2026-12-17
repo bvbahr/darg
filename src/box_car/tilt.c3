@@ -12,14 +12,9 @@ import darg::box_car::motion;
 import std::collections::list;
 import std::math;
 
-// The slack on a sample's time against the run's length: the samples' times are whole steps over their length.
-const float TIME_SLACK = 1.0e-4f;
-// How near a sample's time must be to the settle's for it to be the sample there: a step is a sixtieth of a second at the least.
-const float SETTLE_SLACK = 1.0e-3f;
-
 struct Reading
 {
-	bool complete; // the run has its start, its sample at `settle` and one at its length, `seconds`, every time a number
+	bool complete; // the run is whole (`motion::contiguous`) and holds a sample at `settle`
 	bool finite; // every sampled number of the run is finite
 	float lean; // degrees the chassis's up is off the ground's normal at the end
 	float peak; // the most degrees it was off at any sample of the run
@@ -39,29 +34,22 @@ fn int first_over(float[] leans, float limit)
 	return NONE;
 }
 
-// The index of the sample a reading takes for the settle's, or NONE where `trace` does not hold what a reading needs: every time
-// a number, the starting state, a sample at `settle` and one at the run's end `seconds`. A trace of its last sample alone, which
-// the drift would take for the settle's as well, holds none. The drift reads this very sample, so the check and the reading
-// cannot differ on which one is the settle's.
-fn int settle_index(List{harness::Sample}* trace, float seconds, float settle)
+// The index of the sample a reading takes for the settle's, the tick nearest `settle`, or NONE where `trace` is not a whole run
+// of `seconds` at `step_hz` (`motion::contiguous`: every time a number, the starting state first, no step missing, repeated or
+// out of order) or the settle lies outside it. A trace of its last sample alone, or one a gap hides the settle in, holds none.
+// The drift reads this very sample, so the check and the reading cannot differ on which one is the settle's.
+fn int settle_index(List{harness::Sample}* trace, int step_hz, float seconds, float settle)
 {
-	if (trace.len() == 0) return NONE;
-	int found = NONE;
-	foreach (i, &sample : *trace)
-	{
-		if (!math::is_finite(sample.time)) return NONE;
-		if (math::abs(sample.time - settle) <= SETTLE_SLACK && (found == NONE || math::abs(sample.time - settle) < math::abs((*trace)[found].time - settle))) found = (int)i;
-	}
-	harness::Sample* first = &(*trace)[0];
-	harness::Sample* last = &(*trace)[trace.len() - 1];
-	if (math::abs(first.time) > TIME_SLACK || last.time < seconds - TIME_SLACK) return NONE;
-	return found;
+	if (!motion::contiguous(trace.array_view(), step_hz, seconds)) return NONE;
+	int tick = (int)(settle * (float)step_hz + 0.5f);
+	if (settle < 0.0f || tick >= (int)trace.len()) return NONE;
+	return tick;
 }
 
-fn Reading read(List{harness::Sample}* trace, float[<3>] normal, float seconds, float settle)
+fn Reading read(List{harness::Sample}* trace, float[<3>] normal, int step_hz, float seconds, float settle)
 {
 	Reading reading;
-	int settled = settle_index(trace, seconds, settle);
+	int settled = settle_index(trace, step_hz, seconds, settle);
 	if (settled == NONE) return reading;
 	harness::Sample* last = &(*trace)[trace.len() - 1];
 	reading.complete = true;

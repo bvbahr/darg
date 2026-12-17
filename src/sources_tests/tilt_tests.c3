@@ -55,7 +55,7 @@ fn tilt::Reading run_bank(car::Rig* rig, float degrees)
 	defer scenario.destroy();
 	float[<3>] normal = maths::rotate(harness::ground_frame(&config), motion::UP);
 	List{harness::Sample} trace = ground::run_from_start(&scenario, scenario.steps_for(SECONDS), driver::commands(&rig.spec, HANDBRAKE));
-	return tilt::read(&trace, normal, SECONDS, SETTLE);
+	return tilt::read(&trace, normal, config.world.step_hz, SECONDS, SETTLE);
 }
 
 // The same, gated: the run must reach its end and stay finite, and what it read is printed.
