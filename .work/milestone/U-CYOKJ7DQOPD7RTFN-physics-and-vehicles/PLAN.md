@@ -7,7 +7,7 @@ Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, S5b and S5
 - A fixed-step sim, a render loop interpolating between steps, and a visible primitive that sets the shared transform, render and camera contract.
 - An input-command boundary: devices become commands, and the sim never reads a device.
 - A CPU-only test entry point that never opens gfx or polls input, and runs with no display and no GPU.
-- Blocking checks (`goose check` and `goose format --check`) in a pre-commit hook and on every PR. PILLARS.md links each pillar to what enforces it.
+- Blocking checks (`goose check` and `goose format --check`) in a pre-push hook, on the tip of what is pushed, and on every PR. PILLARS.md links each pillar to what enforces it.
 
 ## Wave A, after S1
 - **S2, 4x4 assembly import:** pin the release's manifest and needed pack archives by digest, and fetch them into a cache, never into the repo. Load the vehicle from its placements, through a GLB reader limited to the exporter's subset, with malformed-input tests. Aggregate part masses into mass, centre and inertia (mirroring, no spare, wheels as their own bodies) and check against upstream's mass tool. Derive wheel radius. List each missing driving value as upstream or tuning. Then draw the assembled 4x4 in an orbit view, with a software-Vulkan (lavapipe) render smoke test in CI.
@@ -34,5 +34,5 @@ Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, S5b and S5
 
 ## Settled
 - The box-car spike is in, as W: diagnostic only.
-- Pre-commit checks block from S1, as the pillars decision already requires.
+- Pre-push checks block from S1; the pillars decision, as revised by D-H53B5GCD4IJBTFJM, gates pushes and pull requests, not every commit.
 - Assets are fetched by digest and never committed, so the public repo redistributes nothing under CC-BY-NC-SA.

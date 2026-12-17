@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Blocks a push whose tip fails `mise run check`. Enabled per clone by `mise run setup`.
+#
+# Only the tip of each pushed ref is checked, not every commit under it. Commits are cheap by design
+# (pre-commit keeps only what makes each one coherent), so a branch's middle commits may be red where a
+# later one fixes them: intermediate commits are not guaranteed to build or bisect. What must be green is
+# what is pushed, and CI gates a pull request on its tip alone. Checking each commit would cost a full
+# check per commit, which a push of a branch of ten would pay ten times. A new branch is a ref like any
+# other, so its tip is checked; a deletion has no tip.
+set -euo pipefail
+shopt -s inherit_errexit
+
+# As in the other hooks: git exports the repository it is pushing from, which the checks' git calls in
+# other repositories (the compiler submodule, the fetched packages) would be pointed back at.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+# What is pushed: the commit under each ref, once. A deletion has none, and an annotated tag's own id differs
+# from the commit it points to, so each id is peeled before the duplicates go. A tag of a tree or a blob has
+# no commit to check and is left to the push. Nothing below runs, the compiler included, for a push with
+# no commit in it, so a deletion works where the toolchain does not.
+null_sha=$(git hash-object --stdin < /dev/null | tr '0-9a-f' '0')
+declare -A seen=()
+commits=()
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+    [[ $local_sha == "$null_sha" ]] && continue
+    if ! commit=$(git rev-parse --verify --quiet "$local_sha^{commit}" 2> /dev/null); then
+        echo "pre-push: $local_ref is not a commit, so it is not checked" >&2
+        continue
+    fi
+    [[ -n ${seen[$commit]:-} ]] && continue
+    seen[$commit]=1
+    commits+=("$commit")
+done
+((${#commits[@]})) || exit 0
+
+# The environment, the compiler and the check task itself come from the checkout, not the copy below (mise
+# trusts only the checkout's configuration), so the checkout must hold what each pushed commit holds there: a
+# differing mise.toml could drop an entry point from the checks, or select another compiler. All of that is
+# settled before the compiler is built.
+bootstrap=(mise.toml mise.lock mise-tasks/toolchain mise-tasks/check)
+selected_rev=$(mise x -- printenv GOOSE_REV)
+for commit in "${commits[@]}"; do
+    short=$(git log -1 --format='%h %s' "$commit")
+    if ! git diff --quiet "$commit" -- "${bootstrap[@]}"; then
+        echo "pre-push: ${bootstrap[*]} differ between the checkout and $short; check that commit out to push it" >&2
+        exit 1
+    fi
+    pinned_rev=$(git ls-tree "$commit" toolchain/goose | awk '{print $3}')
+    if [[ $selected_rev != "$pinned_rev" ]]; then
+        echo "pre-push: the compiler selected is $selected_rev, but $short pins ${pinned_rev:-none}" >&2
+        exit 1
+    fi
+done
+
+# The checks run on a copy of each commit's own tree, never the working tree, so an unpushed edit can neither
+# hide a broken commit nor break a good one. The copy is this push's own: pushes may run at once.
+mise run toolchain
+out=$(mise x -- printenv DARG_OUT)
+mkdir -p "$out"
+snapshots=$(mktemp -d "$out/pushed.XXXXXX")
+trap 'rm -rf "$snapshots"' EXIT
+for commit in "${commits[@]}"; do
+    short=$(git log -1 --format='%h %s' "$commit")
+    snapshot=$snapshots/$commit
+    mkdir "$snapshot"
+    git archive "$commit" | tar -x -C "$snapshot"
+    if ! DARG_CHECK_TREE=$snapshot mise run check; then
+        echo "pre-push: mise run check fails at $short; fix it and push again" >&2
+        exit 1
+    fi
+done
