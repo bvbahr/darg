@@ -32,6 +32,15 @@ fn within(name: const u8[:], value: f64, low: f64, high: f64) {
     check(str(name, " is from ", low, " to ", high), value >= low && value <= high);
 }
 
+// A bound the owner has yet to rule on (the sheet's question `question`): the value is known to be over `bound` and
+// is held to at most `pin`, the measured figure with a small margin, so a regression shows and nothing grows
+// unseen. Both ends are explicit, as `within` includes them: a value at `bound` or under it fails, as the quarantine
+// is then over and the gate is the bound again; one over `pin` fails, as it has worsened.
+fn quarantined(name: const u8[:], question: const u8[:], value: f64, bound: f64, pin: f64) {
+    measure(name, value);
+    check(str("QUARANTINE (owner question ", question, "): ", name, " is over its bound ", bound, " and at most ", pin), value > bound && value <= pin);
+}
+
 // The same for a value that must be near `expected`, within the share `tolerance` of it.
 fn near(name: const u8[:], value: f64, expected: f64, tolerance: f64) {
     let spread = abs(expected * tolerance);

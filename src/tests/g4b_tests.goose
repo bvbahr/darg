@@ -309,6 +309,33 @@ fn spin_momentum(s: scenario::Scenario, i: i64) -> f32 {
     return wheel_momentum(s.car, i);
 }
 
+// The open car's acceleration on zero grip under which it counts as no longer driving off its one wheel, m/s².
+let ZERO_GRIP_BOUND: f64 = 0.05;
+// The most DESIGN's 3 to 5 s window may measure while it waits on the owner, m/s²: 0.0999 with a small margin.
+let ZERO_GRIP_WINDOW_PIN: f64 = 0.105;
+
+// Whether the box is in the rig's top gear on every sample from `from` to `to` seconds.
+fn box_in_top_gear(trace: scenario::Sample[:], r: rig::Rig, from: f32, to: f32) -> bool {
+    var held = true;
+    for sample in trace {
+        guard sample.time >= from - 1.0e-4 && sample.time <= to + 1.0e-4 else { continue; }
+        held = held && sample.gear == r.drive.ratios.len - 1;
+    }
+    return held;
+}
+
+// Whether the wheel with nothing under it has finished spinning up on every sample from `from` to `to` seconds: its spin
+// is within half a percent of what it is at the end of the trace, the engine being on its limiter.
+fn has_spun_up(trace: scenario::Sample[:], from: f32, to: f32) -> bool {
+    let end = trace[trace.len - 1].wheels[rig::FRONT_LEFT].spin_speed;
+    var settled = true;
+    for sample in trace {
+        guard sample.time >= from - 1.0e-4 && sample.time <= to + 1.0e-4 else { continue; }
+        settled = settled && abs(sample.wheels[rig::FRONT_LEFT].spin_speed - end) <= 0.005 * abs(end);
+    }
+    return settled;
+}
+
 // G4b (b): nothing under the left wheels (friction 0.0), dry on the right, full throttle from rest for 5 s.
 //  - Physical invariant, open, no rolling resistance: the front left wheel has nothing to push against, so its
 //    angular momentum is what its torque delivered, `∫ τ dt`, within 0.5 N m s of 836.5 (measured 0.005); with
@@ -316,11 +343,16 @@ fn spin_momentum(s: scenario::Scenario, i: i64) -> f32 {
 //  - Physical invariants, at 0.5 s with the tyres still on their slabs: the open differential's heading is within
 //    1.5° of straight (probe +0.70°), the locked one's above the open's, and at least +3.0° (probe +8.75°): the dry
 //    wheel's drive turns the car towards the zero grip.
-//  - Calibration: with the rolling resistance, open, the car's acceleration over 4 to 5 s is under 0.05 m/s².
-//    With step 5's launch revs the box climbs to its top gear only at 3.5 s, the engine pulling 400 N m where idle's
-//    curve gave 280, so the old 3 to 5 s window held 0.5 s of that climb (0.0999 m/s²; −0.0034 before step 5).
-//    From 4 s on the engine is on its limiter (−0.0075 m/s²): the wheel that grips has its half of the torque and
-//    the axle's limit.
+//  - Calibration, DESIGN's: with the rolling resistance, open, the car's acceleration over 3 to 5 s is under
+//    0.05 m/s². With step 5's launch revs the box is in 5th by 2.3 s and the wheel with nothing under it is still
+//    winding up against the engine's 400 N m (where idle's curve gave 280) until the limiter takes it at 3.4 s, so that
+//    window holds the end of the wind-up: 0.0999 m/s² (−0.0034 before step 5). It is a quarantine, waiting on the
+//    owner (sheet question zero-grip-window): expected over 0.05 and at most `ZERO_GRIP_WINDOW_PIN`
+//    (`harness::quarantined`).
+//  - Calibration, proposed: over 4 to 5 s, once the box is in its top gear and the free wheel has finished spinning
+//    up (checked, and not true at 3 s), the acceleration is under 0.05 m/s² (−0.0075: the engine is on its limiter and
+//    the wheel that grips has its half of the torque and the axle's limit). If the owner approves it, it replaces the
+//    quarantine.
 fn on_zero_grip_on_one_side(r: rig::Rig) {
     let bare = without_rolling_resistance(r);
     var free = split_scenario(bare, 0.0, 0.9);
@@ -339,8 +371,14 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     let held_rolling = spin_momentum(rolling, rig::FRONT_LEFT);
     harness::measure("G4b b: the front left wheel's momentum, with rolling resistance, N m s", held_rolling);
     harness::check("G4b b: with rolling resistance the torque delivered exceeds the momentum held", delivered_rolling > held_rolling);
+    let designed = (motion::speed(motion::at_time(run_rolling.trace, 5.0)) - motion::speed(motion::at_time(run_rolling.trace, 3.0))) / 2.0;
+    harness::quarantined("G4b b: acceleration over DESIGN's 3 to 5 s, open, m/s²", "zero-grip-window", designed, ZERO_GRIP_BOUND, ZERO_GRIP_WINDOW_PIN);
+    harness::check("G4b b: the box is in its top gear by 4 s and holds it", box_in_top_gear(run_rolling.trace, r, 4.0, 5.0));
+    harness::check("G4b b: the free wheel has finished spinning up by 4 s: its speed is within 0.5 % of its last on every sample to 5 s",
+                   has_spun_up(run_rolling.trace, 4.0, 5.0));
+    harness::check("G4b b: and had not by 3 s, so the check tells the two windows apart", !has_spun_up(run_rolling.trace, 3.0, 5.0));
     let a = motion::speed(motion::at_time(run_rolling.trace, 5.0)) - motion::speed(motion::at_time(run_rolling.trace, 4.0));
-    harness::within("G4b b: acceleration over 4 to 5 s, open, m/s²", a, -100.0, 0.05);
+    harness::within("G4b b: acceleration over the proposed 4 to 5 s, open, m/s²", a, -100.0, ZERO_GRIP_BOUND);
     harness::measure("G4b b: open distance at 5 s, m", motion::at_time(run_rolling.trace, 5.0).at.p.z);
     watch::expect_torques("b, open, with rolling resistance", run_rolling.watch);
 
@@ -567,39 +605,58 @@ fn front_rear_scenario(r: rig::Rig, config: scenario::Config, front: f32) -> sce
 
 // G4b (d): the rear axle on dry and the front on ice (0.12) or nothing (0.0), full throttle from rest, the open
 // differential, at 240 and 60 Hz; the window is strict, and the rear's share is gated while its wheels are loaded.
-// The box is held in first gear: the run is about the coupling, and the first shift's clutch closing in the last
-// steps of the 60 Hz window leaves 3.69 and 2.54 rad/s of speed difference at its end (0.17 and 0.42 in one gear).
+// It runs twice: with the box held in first gear, which isolates the coupling's settling from the gearbox, and with the
+// shifting drivetrain, whose first shift's clutch closes inside the 60 Hz window and so adds its own transient.
 //  - Calibration (Coulomb tyre): with the coupling the gripping rear axle takes over 70 % of the shaft's torque
 //    (probe 91.1 and 92.2 % at 240 Hz, 89.0 and 88.5 % at 60 Hz, against 50.0 % bypassed).
 //  - Numerical envelope: the prop shafts' speed difference stays under 15 rad/s at 240 Hz (probe 6.19 and 7.23) and
 //    35 rad/s at 60 Hz (25.89 and 31.23 before step 5's launch revs, 32.93 and 35.69 with them), ending under 2 rad/s
-//    (0.75 and 1.10 before them; 0.01 and 0.01 at 240 Hz, 0.17 and 0.42 at 60 Hz in first gear); the coupling's
-//    net energy is at most 0.01 J (it only dissipates: -27 to -669 J) and no step's estimated work exceeds 0.01 J.
-//  - Waiting on the owner: the 60 Hz peak with no front grip is 35.685 rad/s against its 35, with and without the
-//    gearbox's shifting and with the engine braking at nothing (full throttle): the launch revs' 1015 N m
-//    at the wheels in first gear is what exceeds it. It is pinned to that figure, so the check fails the day it
-//    passes the bound or grows.
+//    (0.75 and 1.10 before them; at 240 Hz 0.01 and 0.01 held in first and 0.08 and 0.03 shifting; at 60 Hz 0.17 and
+//    0.42 held in first); the coupling's net energy is at most 0.01 J (it only dissipates: -27 to -669 J) and no
+//    step's estimated work exceeds 0.01 J.
+//  - Quarantines, waiting on the owner. The 60 Hz peak with no front grip is 35.685 rad/s against its 35, held in
+//    first and shifting alike, with the engine braking at nothing (full throttle): the launch revs' 1015 N m at the
+//    wheels in first gear is what exceeds it (sheet question fr-peak-36). The 60 Hz end difference of the shifting
+//    drivetrain is 3.69 and 2.54 rad/s against 2, the first shift's clutch closing in the window's last steps (no
+//    sheet question yet: `fr-shifting-end`). Each is expected over its bound and at most its pin
+//    (`harness::quarantined`), so it fails the day it passes the bound or grows.
 // The same run with the coupling bypassed fails these bounds (the isolated mutation), which is checked here too.
 fn splits_the_grip_front_and_rear(r: rig::Rig, hz: i64) {
-    let first = one_gear(r, r.drive.ratios[0]);
+    splits_the_grip(one_gear(r, r.drive.ratios[0]), "held in 1st", false, hz);
+    splits_the_grip(r, "shifting", true, hz);
+}
+
+// The most the 60 Hz peak with no front grip may measure while it waits on the owner, rad/s: 35.685 with a small margin.
+let FR_PEAK_PIN: f64 = 35.75;
+// The most the shifting drivetrain's 60 Hz end difference may measure while it waits on the owner, rad/s, with front
+// grip 0.12 and 0.0: 3.69 and 2.54 with a small margin.
+let FR_SHIFTING_END_PIN: f64[2] = [3.75, 2.6];
+
+fn splits_the_grip(first: rig::Rig, drivetrain: const u8[:], shifting: bool, hz: i64) {
     let grips: f32[2] = [0.12, 0.0];
     let reach: f32    = if hz == 240 { 15.0 } else { 35.0 };
-    for front in grips {
+    for front, k in grips {
         var s = front_rear_scenario(first, at_rate(hz), front);
         defer scenario::destroy(s);
         let w = window_run(s, FULL_THROTTLE, 1.5);
-        let label = str("front ", front, ", ", hz, " Hz");
+        let label = str("front ", front, ", ", hz, " Hz, ", drivetrain);
         harness::check(str("G4b d: the window holds steps with the rear axle loaded, ", label), w.loaded > 0);
         watch::expect_torques(str("d, ", label), w.watch);
         harness::check(str("G4b d: the rear axle's share of the torque while loaded is over 70 %, ", label), w.rear > 0.7);
         let peak = w.watch.max_dw[watch::CENTRE];
+        let peak_name = str("G4b d: the largest prop shaft speed difference, rad/s, ", label);
         if hz == 60 && front == 0.0 {
-            harness::within(str("G4b d: WAITING ON THE OWNER, the largest prop shaft speed difference, pinned above its ", reach,
-                                " bound, rad/s, ", label), peak, reach, 36.0);
+            harness::quarantined(peak_name, "fr-peak-36", peak, reach, FR_PEAK_PIN);
         } else {
-            harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), peak, 0.0, reach);
+            harness::within(peak_name, peak, 0.0, reach);
         }
-        harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), w.watch.end_dw[watch::CENTRE], 0.0, 2.0);
+        let end = w.watch.end_dw[watch::CENTRE];
+        let end_name = str("G4b d: the prop shaft speed difference at the end, rad/s, ", label);
+        if hz == 60 && shifting {
+            harness::quarantined(end_name, "fr-shifting-end", end, 2.0, FR_SHIFTING_END_PIN[k]);
+        } else {
+            harness::within(end_name, end, 0.0, 2.0);
+        }
         harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[watch::CENTRE], -1.0e6, 0.01);
         harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.watch.max_step_e[watch::CENTRE], -1.0e6, 0.01);
         harness::measure(str("G4b d: speed at the window's end, km/h, ", label), w.speed * 3.6);
@@ -754,6 +811,10 @@ fn all_grounded(sample: scenario::Sample) -> bool {
     return true;
 }
 
+// The most the 240 Hz front lock's impact step may measure while it waits on the owner, J: the figure 2.4905 with a
+// small margin.
+let FRONT_LOCK_IMPACT_PIN: f64 = 2.55;
+
 // (ii) A pit under the left wheels: the ground ends at z = 4 m, the right half continues, and the left half
 // resumes at z = 6.5 m, so the left wheels cross a 2.5 m gap (a bottomless pit's width) at 50 km/h, coasting, the
 // differentials locked, and land on its far lip. Both left wheels become airborne inside the pit's extent, for
@@ -770,11 +831,11 @@ fn all_grounded(sample: scenario::Sample) -> bool {
 //    energy. No step of the settling window is in it. Everywhere else: at most 0.01 J, as in every other scenario;
 //    the one 60 Hz step of the centre coupling at the near edge that needed 0.05 J (0.043 J) is gone with engine
 //    braking, that coupling's steps there all giving up energy.
-//  - Waiting on the owner: at 240 Hz the front lock's largest step in the impact response is 2.49 J with the
-//    car's engine braking (coasting is full engine braking) and 0.45 J without it; the rear lock's is 1.00 J (0.28
-//    without it) and the centre's 0.17 J (none). The front lock is pinned to between its bound of 1 J and 3 J, so
-//    the check fails the day it passes the bound or grows. A raise, if the owner grants one, covers the front
-//    lock alone.
+//  - Quarantine, waiting on the owner (sheet question front-lock-3j): at 240 Hz the front lock's largest step in the
+//    impact response is 2.49 J with the car's engine braking (coasting is full engine braking) and 0.45 J without it;
+//    the rear lock's is 1.00 J (0.28 without it) and the centre's 0.17 J (none). The front lock's check expects it over
+//    1 J and at most `FRONT_LOCK_IMPACT_PIN` (`harness::quarantined`), so it fails the day it passes the bound or
+//    grows. A raise, if the owner grants one, covers the front lock alone.
 fn crosses_a_pit(r: rig::Rig, hz: i64) {
     var c = scenario::uniform(at_rate(hz), "asphalt_dry");
     c.ground_length = scenario::GROUND_BEHIND + 4.0;
@@ -837,8 +898,7 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
         harness::within(str(label, "largest ordinary step, J"), worst_ordinary[k], -1.0e9, watch::STEP_ENERGY_BOUND);
         let impact_bound: f32 = if hz == 240 { 1.0 } else { 6.0 };
         if hz == 240 && k == watch::FRONT_LOCK {
-            harness::within(str(label, "WAITING ON THE OWNER, largest step inside the impact response, pinned above its ", impact_bound, " J bound, J"),
-                            worst_inside[k], impact_bound, 3.0);
+            harness::quarantined(str(label, "largest step inside the impact response, J"), "front-lock-3j", worst_inside[k], impact_bound, FRONT_LOCK_IMPACT_PIN);
         } else {
             harness::within(str(label, "largest step inside the impact response, J"), worst_inside[k], -1.0e9, impact_bound);
         }

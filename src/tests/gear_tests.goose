@@ -679,12 +679,14 @@ fn recovers_on_split_grip(r: rig::Rig) {
     guard made.len >= 1 else { harness::check("G2 g: the split-grip restart in 5th downshifts", false); return; }
     let longest = r.anti_hunting.wheelspin_inhibit_max_s;
     let expected = r.anti_hunting.post_upshift_hold_s + longest;
+    var hold_over = 0;
+    while hold_over < made[0].step && ticks[hold_over].hold > 0.0 { hold_over++; }
     var spinning = 0;
-    for k in 0..made[0].step { if wheels_spin(r, ticks[k]) { spinning++; } }
+    for k in hold_over..made[0].step { if wheels_spin(r, ticks[k]) { spinning++; } }
     harness::measure("G2 g: split grip, the first downshift, s", made[0].step * STEP);
     harness::measure("G2 g: split grip, the veto's timer on the step before it, s", ticks[made[0].step - 1].veto);
     harness::check("G2 g: split grip, the wheels spin on every step from the end of the hold to the downshift",
-                   spinning * STEP >= expected - r.anti_hunting.post_upshift_hold_s - STEP);
+                   made[0].step > hold_over && spinning == made[0].step - hold_over);
     harness::check("G2 g: split grip, the veto has held the downshift for its longest when it is made", ticks[made[0].step - 1].veto >= longest - STEP);
     harness::check("G2 g: split grip, 5th to 4th on the first step after the hold and the longest wheelspin veto",
                    made[0].from == 4 && made[0].to == 3 && abs(made[0].step * STEP - expected) <= 2.0 * STEP);

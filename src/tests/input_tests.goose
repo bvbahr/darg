@@ -144,7 +144,7 @@ fn a_paused_host_keeps_the_command_it_last_stepped() {
     harness::check("frozen: the unfocused frame is paused", paused.paused);
     harness::check("frozen: it holds the throttle, the steer and the handbrake the last step ran under", h.last == held);
     for _ in 60 { host_frame(h, false, false, 0.5, false); }
-    harness::check("frozen: and so does every frame of the minute after it", h.last == held && h.held.stepped == held);
+    harness::check("frozen: and so does every frame of the thirty seconds after it", h.last == held && h.held.stepped == held);
     let steps_paused = h.steps;
     let resumed = host_frame(h, false, true, 60.0, false);
     harness::check("frozen: the first focused frame runs no step and leaves what the last one ran under",
