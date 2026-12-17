@@ -1,0 +1,228 @@
+// What Box3D installs on a body when a shape is attached, against what the binding's replay of its mass arithmetic
+// predicted before the attach (D-PQ5SAHZVM73KPKU7): the mass, the centre of mass and the nine entries of the inertia
+// tensor, bit for bit, for each way a shape is attached. The replay's own yes or no cannot show a wrong prediction that
+// happens to accept (L-TZDGHK2MIBRSVCAG).
+//
+// The one test sibling of the binding, since it reads private names (`replayed_mass`, `raw_compute_*_mass`) that no module
+// of its own can see: tools/check-imports.py admits it with no import but a reviewed one, no foreign declaration, library
+// or C source of its own, and no symbolic link. The mass of the shape added comes from Box3D's own b3Compute*Mass, so that it
+// is not the replay's reading of the shape. Tests that need C of their own stay in modules beside this one.
+
+// The ways a shape is attached to a body that has others. A capsule whose centres are within Box3D's slop of each other
+// becomes a sphere at their midpoint, and a mesh has no mass of its own but recomputes the body's all the same.
+enum Path { Hull, Sphere, Capsule, NearlyPointCapsule, Mesh }
+
+// What the body's mass was when the shape came: worked out from its shapes by Box3D, an override of it by
+// `set_mass_data`, or that override with the shape added while the mass update is off, which keeps it.
+enum Before { Computed, Overridden, OverriddenAndHeld }
+
+let DENSITY: f32 = 913.7
+
+#alloc fn WorldId.headless() -> WorldId {
+    let mut def = #unsafe default_world_def()
+    set def.gravity      = vecmath::ZERO3
+    set def.worker_count = 1
+    return #alloc #unsafe create_world(&def)
+}
+
+#alloc fn triangle_mesh() -> *MeshData {
+    let points  = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0)]
+    let indices = [i32(0), i32(1), i32(2)]
+    let def     = MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 3,
+        triangle_count     = 1,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    return (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+}
+
+// A dynamic body that already holds a sphere and a box, off its origin and of different densities, so that the centre of
+// mass is somewhere that rounds and the tensor has off-diagonal entries.
+#alloc fn loaded_body(world: WorldId) -> BodyId {
+    let mut body_def = #unsafe default_body_def()
+    set body_def.body_type = BODY_DYNAMIC
+    set body_def.position  = vecmath::Vec3(1.0, 2.0, 3.0)
+    let body               = #alloc #unsafe create_body(world, &body_def)
+
+    let mut def = #unsafe default_shape_def()
+    set def.density = 2.5
+    let sphere      = Sphere(center = vecmath::Vec3(0.3, -0.2, 0.1), radius = 0.5)
+    assert((#alloc create_sphere_shape(body, &def, &sphere)) != none, "the first sphere was refused")
+    set def.density = 700.3
+    let hull        = (BoxHull.of_offset_box(0.5, 0.25, 0.75, vecmath::Vec3(1.1, -0.45, 0.2))) orelse panic("the box hull was refused")
+    assert((#alloc create_hull_shape(body, &def, &hull.base)) != none, "the first hull was refused")
+    return body
+}
+
+// The 13 numbers of a mass data in the order a difference is reported in.
+let FIELD_NAMES = ["mass", "centre x", "centre y", "centre z", "inertia xx", "inertia yx", "inertia zx", "inertia xy", "inertia yy", "inertia zy", "inertia xz", "inertia yz", "inertia zz"]
+
+fn fields_of(m: MassData) -> [13]f32 {
+    return [m.mass, m.center.x, m.center.y, m.center.z, m.inertia.cx.x, m.inertia.cx.y, m.inertia.cx.z, m.inertia.cy.x, m.inertia.cy.y, m.inertia.cy.z, m.inertia.cz.x, m.inertia.cz.y, m.inertia.cz.z]
+}
+
+fn bits_of(value: f32) -> u32 {
+    return #bitcast(u32, value)
+}
+
+// Equal to the bit, a zero's sign included. A difference is reported with the field, both values and the gap, never
+// tolerated.
+fn assert_same_bits(predicted: MassData, installed: MassData, what: Str) {
+    let want = fields_of(predicted)
+    let have = fields_of(installed)
+    for i in 0..13 {
+        if bits_of(want[i]) != bits_of(have[i]) {
+            assert(false, "${what}: ${FIELD_NAMES[i]} predicted ${want[i]} (bits ${bits_of(want[i])}), Box3D installed ${have[i]} (bits ${bits_of(have[i])}), a difference of ${have[i] - want[i]}")
+        }
+    }
+}
+
+fn differs_somewhere(a: MassData, b: MassData) -> bool {
+    let left  = fields_of(a)
+    let right = fields_of(b)
+    for i in 0..13 {
+        if bits_of(left[i]) != bits_of(right[i]) {
+            return true
+        }
+    }
+    return false
+}
+
+// A mass that is nothing the shapes give: its centre and tensor are its own.
+fn MassData.overridden() -> MassData {
+    return MassData(
+        mass    = 3.3,
+        center  = vecmath::Vec3(0.1, 0.2, 0.3),
+        inertia = Matrix3(cx = vecmath::Vec3(5.0, 0.25, 0.5), cy = vecmath::Vec3(0.25, 6.0, 0.125), cz = vecmath::Vec3(0.5, 0.125, 7.0)),
+    )
+}
+
+#alloc fn check(path: Path, before: Before) {
+    let world = #alloc WorldId.headless()
+    let body  = #alloc loaded_body(world)
+    let mesh  = #alloc triangle_mesh()
+    let mut def = #unsafe default_shape_def()
+    set def.density = DENSITY
+    if before == Before.OverriddenAndHeld {
+        set def.update_body_mass = false
+    }
+    let installed_before = if before == Before.Computed {
+        #unsafe body_get_mass_data(body)
+    } else {
+        let data = MassData.overridden()
+        set_mass_data(body, data) orelse err { panic("the override was refused: ${err}") }
+        assert_same_bits(data, #unsafe body_get_mass_data(body), "the override")
+        data
+    }
+
+    // What the shape adds, from Box3D, then the shape itself.
+    if path as Path.{
+        Hull => {
+            let hull      = (BoxHull.of_offset_box(0.45, 0.3, 0.7, vecmath::Vec3(-0.8, 0.35, 0.6)))            orelse panic("the box hull was refused")
+            let predicted = (replayed_mass(body, DENSITY, #unsafe raw_compute_hull_mass(&hull.base, DENSITY))) orelse panic("the replay refused the hull")
+            assert((#alloc create_hull_shape(body, &def, &hull.base)) != none, "the hull was refused")
+            finish(body, predicted, installed_before, before, "a hull")
+        }
+        Sphere => {
+            let sphere    = Sphere(center = vecmath::Vec3(0.25, -0.6, 0.15), radius = 0.37)
+            let predicted = (replayed_mass(body, DENSITY, #unsafe raw_compute_sphere_mass(&sphere, DENSITY))) orelse panic("the replay refused the sphere")
+            assert((#alloc create_sphere_shape(body, &def, &sphere)) != none, "the sphere was refused")
+            finish(body, predicted, installed_before, before, "a sphere")
+        }
+        Capsule => {
+            let capsule   = Capsule(center1 = vecmath::Vec3(-0.4, 0.1, 0.2), center2 = vecmath::Vec3(0.5, 0.9, -0.3), radius = 0.23)
+            let predicted = (replayed_mass(body, DENSITY, #unsafe raw_compute_capsule_mass(&capsule, DENSITY))) orelse panic("the replay refused the capsule")
+            assert((#alloc create_capsule_shape(body, &def, &capsule)) != none, "the capsule was refused")
+            finish(body, predicted, installed_before, before, "a capsule")
+        }
+        NearlyPointCapsule => {
+            let first   = vecmath::Vec3(0.31, -0.12, 0.07)
+            let second  = vecmath::Vec3(0.311, -0.12, 0.07)
+            let capsule = Capsule(center1 = first, center2 = second, radius = 0.19)
+            // Box3D's b3Lerp at one half: (1 - 0.5) a + 0.5 b.
+            let round     = Sphere(center = (first * 0.5) + (second * 0.5), radius = 0.19)
+            let predicted = (replayed_mass(body, DENSITY, #unsafe raw_compute_sphere_mass(&round, DENSITY))) orelse panic("the replay refused the capsule")
+            assert((#alloc create_capsule_shape(body, &def, &capsule)) != none, "the capsule was refused")
+            finish(body, predicted, installed_before, before, "a capsule within the slop of a point")
+        }
+        Mesh => {
+            let predicted = (replayed_mass(body, DENSITY, MassData.massless())) orelse panic("the replay refused the mesh")
+            assert((#alloc create_mesh_shape(body, &def, mesh, vecmath::Vec3(1.0, 1.0, 1.0))) != none, "the mesh was refused")
+            finish(body, predicted, installed_before, before, "a mesh")
+        }
+    }
+    #unsafe destroy_world(world)
+    #unsafe destroy_mesh(mesh)
+}
+
+// Compares what the body holds after the attach with what it was predicted to: the replay's own result when Box3D worked
+// the mass out again, and the mass it had before when the update was off. After an override the installed mass must also
+// differ from it, or the comparison would show nothing: Box3D worked the mass out afresh, a mesh's attach included.
+fn finish(body: BodyId, predicted: MassData, installed_before: MassData, before: Before, what: Str) {
+    let installed = #unsafe body_get_mass_data(body)
+    if before == Before.OverriddenAndHeld {
+        assert_same_bits(installed_before, installed, what)
+        return
+    }
+    assert_same_bits(predicted, installed, what)
+    if before == Before.Overridden {
+        assert(differs_somewhere(installed_before, installed), "${what}: the override survived an attach with the mass update on")
+    }
+}
+
+#alloc fn test_a_hull_attached_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Hull, Before.Computed)
+}
+
+#alloc fn test_a_sphere_attached_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Sphere, Before.Computed)
+}
+
+#alloc fn test_a_capsule_attached_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Capsule, Before.Computed)
+}
+
+#alloc fn test_a_capsule_within_the_slop_of_a_point_installs_the_mass_the_replay_predicted_of_a_sphere() {
+    #alloc check(Path.NearlyPointCapsule, Before.Computed)
+}
+
+#alloc fn test_a_mesh_attached_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Mesh, Before.Computed)
+}
+
+#alloc fn test_a_hull_attached_after_an_override_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Hull, Before.Overridden)
+}
+
+#alloc fn test_a_sphere_attached_after_an_override_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Sphere, Before.Overridden)
+}
+
+#alloc fn test_a_capsule_attached_after_an_override_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Capsule, Before.Overridden)
+}
+
+#alloc fn test_a_capsule_within_the_slop_of_a_point_after_an_override_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.NearlyPointCapsule, Before.Overridden)
+}
+
+#alloc fn test_a_mesh_attached_after_an_override_installs_the_mass_the_replay_predicted() {
+    #alloc check(Path.Mesh, Before.Overridden)
+}
+
+// With the mass update off Box3D works nothing out: the override stands, whatever the shape.
+#alloc fn test_every_path_leaves_an_override_alone_with_the_mass_update_off() {
+    #alloc check(Path.Hull,               Before.OverriddenAndHeld)
+    #alloc check(Path.Sphere,             Before.OverriddenAndHeld)
+    #alloc check(Path.Capsule,            Before.OverriddenAndHeld)
+    #alloc check(Path.NearlyPointCapsule, Before.OverriddenAndHeld)
+    #alloc check(Path.Mesh,               Before.OverriddenAndHeld)
+}

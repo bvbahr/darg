@@ -1,0 +1,3 @@
+// pomar needs a stem before _test.pmr to take a file for a test file, so this one is part of the module and of every
+// build: its function is held to the list as the module's own are, not refused as a test file's.
+#link("b3Elsewhere") pub extern fn elsewhere() -> i32

@@ -1,0 +1,4 @@
+# A binding of one module, one library and one function, whose test sibling is a symbolic link.
+module ../physics/body
+library physics/lib/libbody.a
+extern b3Made

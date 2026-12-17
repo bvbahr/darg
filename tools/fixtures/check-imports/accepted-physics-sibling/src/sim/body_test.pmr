@@ -1,0 +1,3 @@
+fn test_it_calls_the_binding() {
+    assert(one() == one())
+}
