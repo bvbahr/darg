@@ -1,5 +1,5 @@
-// Stage one of reading the course: one part document, checked alone. Every key is required but the two a body
-// may leave out, `rotation_deg` and `repeat`, and a key the format does not name is refused.
+// Stage one of reading the course: one part document, checked alone. Every key is required but those a body may
+// leave out, `rotation_deg` and `repeat`, and an element's `paved`, and a key the format does not name is refused.
 import "std/math"
 import "std/vecmath"
 import "content/reader"
@@ -80,6 +80,7 @@ fn read_elements(root: *mut reader::Reader, allocator: *mut mem::Allocator, file
         let shape    = Shape.read(mut record, mut allocator, "shape")                orelse return
         check_solid(record, shape, mut allocator)                                    orelse return
         let placed = read_placement(mut record, mut allocator, shape, id, out.len()) orelse return
+        let paved  = if record.has("paved") then (mut record.flag("paved") orelse return) else false
         mut out.extend_as(mut allocator, placed.copies(id, mut allocator), { copy =>
             Element(
                 id           = copy.id,
@@ -88,6 +89,7 @@ fn read_elements(root: *mut reader::Reader, allocator: *mut mem::Allocator, file
                 shape        = shape,
                 position     = copy.position,
                 rotation_deg = placed.rotation_deg,
+                paved        = paved,
             )
         })
         record.finish() orelse return

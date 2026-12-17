@@ -80,6 +80,7 @@ fn made_course(allocator: *mut mem::Allocator) -> course::Course {
                 shape        = shape,
                 position     = vecmath::Vec3(f32(index), 0.0, 0.0),
                 rotation_deg = vecmath::ZERO3,
+                paved        = false,
             ))
         }
         made

@@ -13,7 +13,9 @@ let PITCH_LIMIT = 85.0
 // slope's end, it is a yardstick for what the 4x4 will feel, not a failure of S3's own.
 let FELT_WITHIN = 0.003
 
-// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height.
+// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height. The jumps' (their
+// kickers' and downramps' toes and the table's edge) are inside the mesh they are paved in with the approach, the table
+// and the landing: each is measured here as one more crossing, and a wheel rolls over each within the yardstick.
 let CROSSING_COUNT = 95
 
 // The ways over them (each crossing, rolled along its axis and against it) that have no line, by why: the wheel's run
@@ -28,9 +30,6 @@ let UNREACHED_UNEVEN = 9
 // the way it is rolled, not the order the finder found them in), where the crossing is along its axis, and the sign of
 // the way it is rolled along it. Each is a known failure to be taken off the list when it is fixed.
 let KNOWN_SEAM: []Str = [
-    "j1_approach>j1_kicker@-5.5+",
-    "j1_landing>j1_downramp@27.5-",
-    "j2_approach>j2_kicker@-5.5+",
     "base>hump_h05@-178.0-",
     "base>hump_h05@-182.0+",
     "base>hump_h10@-158.0-",
@@ -80,7 +79,6 @@ let KNOWN_COMPOUND: []Str = [
 // The ways whose seam stray is within FELT_WITHIN, but where the runs differ over it in the air: a stray in flight is
 // the runs' own, not the seam's.
 let KNOWN_FLIGHT: []Str = [
-    "j1_table>j1_downramp@22.0+",
     "ledge_05_top>ledge_05_ramp@-192.5-",
     "ledge_10_top>ledge_10_ramp@-167.5-",
     "ledge_20_ramp>ledge_20_top@-137.5+",

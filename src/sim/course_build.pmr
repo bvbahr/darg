@@ -89,6 +89,7 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
 #alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
     let regions     = paving::regions_of(&world.course, mut allocator)
     set world.paved = Array[course_world::Paved].with_cap(mut allocator, regions.len())
+    paving::marked_all_paved(&world.course, regions, mut allocator) orelse return
     for region in regions {
         let paved = #alloc pave(world, region, mut allocator) orelse return
         mut world.paved.push(mut allocator, paved)
