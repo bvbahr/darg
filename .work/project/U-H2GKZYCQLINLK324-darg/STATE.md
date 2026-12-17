@@ -26,6 +26,8 @@ Three lines build the same game, so the go/no-go also compares languages. The wr
 
 The owner's weights for it (2026-12-17): two-way calls with C, a fast and informative edit and build loop, and mistakes caught before the program runs. Measure those three most closely, and test per-frame memory with them, which the preliminary comparison did not. The owner finds pomar nicest to work with, Goose least nice and C3 nicest to read, and worries less about pomar's age than about its closed development (one commit per release).
 
+How much memory safety weighs depends on the code, in the owner's view (2026-12-17): less in low-stakes game code, a great deal in engine and server code, where Goose is likely the strongest of the three. So the evaluation judges the languages for each kind of code, not once for all.
+
 
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
