@@ -149,6 +149,15 @@ The physics lane (1, 2, 8, 9) and the game lane (3, 4, 6, 5, 7) can run two at o
 - **The kickoff's tuning clause**: under question 1's Goose option, D-73CFM6YJXEGNM6FO's "loaded at start and on a vehicle reset" is revised; that is a local decision, recorded with the ruling.
 
 ## Owner questions
+Answered on sheet drive-calls/c3-s4-questions.ask.json, 2026-12-17:
+1. Reset: (a), Goose's. R recovers at rest under the tuning in force, and F5 reloads and restarts. The kickoff's clause is revised to match.
+2. Launch speed: (a). Start and restart launch at the authored speed, and a reset places the car at rest.
+3. Catch-up: (a). A time budget of 8/60 s, never under one step, with the fraction carried over.
+4. Step cost: (a). It is measured and reported, with no budget.
+5. Bindings: (a). They live in code.
+6. Identity: (a). Pomar's printed identity.
+7. Overlay text: **(b), Nuklear through C3's extern.** This goes against the recommendation. PR 5 vendors Nuklear as a pinned binding: the pin goes in a change of its own (AGENTS.md, Pins and bumps), and its font is baked from a licensed font kept as content.
+
 Each is a divergence between the Goose and pomar lines' S4 (D-5JO7DWGY6YPT64RZ), put when S4 opens, with the options, a recommendation first and its reason, and the PRs it shapes. All are answered before the unit enters execute. Where the two lines agreed, or where a C3 record already settles it, there is no question (below the questions).
 
 ### 1. What the reset key does (shapes PRs 3 and 4)

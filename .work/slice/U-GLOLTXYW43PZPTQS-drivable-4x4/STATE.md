@@ -1,11 +1,10 @@
 ---
-phase: initialize
+phase: execute
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - BR
   - claude
 created: 2026-12-17
-awaiting: owner
 success_criteria:
   - 'One source per figure: the 4x4 the game and the W scenarios drive is derived in src/sim from S2''s assembly and typed vehicle, content/vehicle_tuning.json and content/tuning.json (chassis mass, centre and inertia from the assembly, each corner''s site, tyre radius and mass, the tyre''s friction as the mean of the typed grips, rolling resistance, static load share, travel, brake and handbrake torques, drive shares, ride, steering lock with Ackermann, engine curve, gears, reverse and final drive); tests hold each figure to the golden or the pinned vehicle, and no figure of the 4x4 is typed in code'
   - 'The 4x4''s wheels touch none of its body''s parts: in W1.1 and every W6 run no wheel''s contact names its chassis, and in each of the three W6.2 ridge runs (6 m/s and 15 m/s at 60 Hz in 4 sub-steps, 15 m/s at the game''s step) each tyre''s maximum depth inside the chassis boxes over the run is asserted above 0, twelve checks, so a run in which a tyre never reaches into a chassis box fails and the joint''s filter is shown to be what keeps them apart (D-L4XFPUD4MV7OZTA5); spheres a metre smaller fail all twelve'
@@ -54,7 +53,7 @@ Out:
 - No cornerstone decisions before the milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Next
-Held for the owner: sheet drive-calls/c3-s4-questions.ask.json on the dert shelf asks the seven questions of DESIGN.md (reset key, launch speed, catch-up, step cost, bindings, identity, overlay text). The design passed Astra's review in three rounds. On the answers: record them in DESIGN, then phase execute and start PR 1 (physics lane).
+Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) leads, and the game lane follows from PR 3.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -73,3 +72,5 @@ Held for the owner: sheet drive-calls/c3-s4-questions.ask.json on the dert shelf
 - 2026-12-17 design, plan and owner questions drafted from the Goose S4 (U-G5LR22KCG5ZHPFIS), pomar's S4 and the C3 line as of c3 0cac413
 - 2026-12-17 revised on Astra's review of 00898af (ten findings), rebased onto c3 with W's finalize merged: W2.4's tolerances, one dependency graph and one rule for execute, record refs moved with their targets, the drive each scenario uses as Goose's, Q3 settled by D-XNEH4PPE6B2WOPZU, Q2(c) dropped, pomar's catch-up and cost consequences, reload's drawing, the observables, wave C's candidates, and a crosswalk from Goose's twelve criteria
 - 2026-12-17 revised on Astra's second review of fdf316f: scenarios drive the car's controls below the game's reverse-on-brake conversion, W2.1's game-step drift on the constant rig with its whole-torque shares, a stall test that keeps the remainder, and PR 4 shaped by question 2
+- 2026-12-17 owner (sheet c3-s4-questions, 2026-12-17): Q1 to Q6 as recommended; Q7 Nuklear through C3's extern, against the recommendation. Kickoff clause revised to match Q1(a)
+- 2026-12-17 phase initialize → execute

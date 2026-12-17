@@ -27,7 +27,7 @@ The C3 line forks darg's main, whose kickoff record pins Goose and sets policy t
 - Pull requests go into the branch c3, checked by a C3 CI job of their own; the Goose line's workflows do not run on this branch, and a pull request whose checks fail does not merge.
 - The line is driven by a session of its own in its own checkout, run as though darg-c3 were a separate repo, with its own host settings.
 - Roles come from agent-herder.local.toml, as on the other lines.
-- Vehicle tuning values that the export does not own live in validated JSON, loaded at start and on a vehicle reset, with a reload key.
+- Vehicle tuning values that the export does not own live in validated JSON, loaded at start and by a reload key that restarts the drive. A recovery reset keeps the tuning in force, so it is never refused by a file mid-edit (D-D27DHMNKZT2EEBU4; the owner's ruling on S4's sheet, 2026-12-17).
 
 ## Why
 Same policy as the Goose and pomar lines, so the comparison measures the languages and not the process. C3 is before 1.0 and its releases may break, so the pin makes upstream churn arrive on darg's schedule; vendor-fetch always takes the bindings' latest release, so it cannot pin them. A session per line keeps each line's context and capacity its own.
