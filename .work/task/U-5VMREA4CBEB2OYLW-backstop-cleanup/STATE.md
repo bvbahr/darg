@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -41,6 +41,7 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Not a cache: stage_program removes the folder first, and a second mise run check-imports in the same checkout took 38.67 s against 37.58 s for the first. check-imports now builds in a folder tools/check-imports.py makes with mkdtemp under --build and removes in a finally (SIGTERM raises as Ctrl-C does); test-check-imports builds its fixtures under one folder and fails unless it is empty at the end. Interrupted by SIGTERM mid-build, the folder was gone.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -49,7 +50,11 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: check-imports' backstop folder was rebuilt from nothing every run (stage_program wipes it), so keying it by checkout path bought no reuse and leaked one per worktree; a temp folder owned by the tool that fills it is removed where it is made
+- [ ] process: a pkill by pattern is refused by the harness; kill by the pid of the background start
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 removed the per-checkout backstop folder: per-run folder, removed at the end
+- 2026-12-17 phase execute → finalize

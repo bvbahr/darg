@@ -13,7 +13,9 @@ repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 # The pinned pomar's install folder, whose std the fixtures import: mise puts its bin/ on PATH.
 pomar_home=$(dirname "$(dirname "$(realpath "$(command -v pomar)")")")
 
-mkdir -p "$DARG_BUILD"
+# Where the backstop fixtures build: a folder of this task's own, which must be empty once every fixture has run.
+builds=$DARG_BUILD/check-imports-tests
+mkdir -p "$builds"
 
 failed=0
 for fixture in "$repo"/tools/fixtures/check-imports/*/; do
@@ -22,7 +24,7 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
     physics=()
     [[ -f $fixture/physics.txt ]] && physics=(--physics physics.txt)
     build=()
-    [[ -f $fixture/backstop ]] && build=(--build "$DARG_BUILD/check-imports-$(printf %s "$repo" | cksum | cut -d' ' -f1)-$(basename "$fixture")")
+    [[ -f $fixture/backstop ]] && build=(--build "$builds")
     run=(python3 -I "$repo/tools/check-imports.py")
     [[ -f $fixture/blind ]] && run=(python3 -I "$repo/tools/fixtures/blind-check-imports.py" "$(<"$fixture/blind")" --)
     pomar=pomar
@@ -37,4 +39,10 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
         failed=1
     fi
 done
+# Passing, refusing or failing to build, a backstop leaves nothing behind.
+if [[ -n $(ls -A "$builds") ]]; then
+    echo "test-check-imports: a check left its build folder behind in $builds:" >&2
+    ls -A "$builds" >&2
+    failed=1
+fi
 exit "$failed"

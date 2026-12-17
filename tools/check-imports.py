@@ -39,8 +39,10 @@ import glob
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 
 PROTECTED = ("sim", "content")
 # An import path is read the way pomar's lexer reads a plain string: no escape, no raw, triple-quoted or
@@ -583,6 +585,20 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted):
     return refusals
 
 
+def backstop_in(parent, project, pomar, allowed, externs, entries, emitted):
+    """The backstop built in a folder of its own under parent, which no other run shares and which is gone when the
+    run ends, whether it passes, fails or is interrupted (a SIGTERM raises like a Ctrl-C does). The build is
+    staged afresh every run, so nothing a folder held would serve the next."""
+    os.makedirs(parent, exist_ok=True)
+    build = tempfile.mkdtemp(prefix="backstop-", dir=parent)
+    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    try:
+        return backstop(project, build, pomar, allowed, externs, entries, emitted)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        shutil.rmtree(build, ignore_errors=True)
+
+
 def fixture_verdict(imported, importer, project):
     """Why importer may not import a fixture, or None. A fixture module (`*_fixture`) builds what a test needs, such
     as a world, and is nothing the shipped program may reach, so only a test or a fixture module imports one. A file
@@ -680,7 +696,7 @@ def main():
     parser.add_argument("--pomar", required=True, help="the pinned pomar's folder, holding std/ and src/")
     parser.add_argument("--allow", required=True, help="the reviewed std modules and extern functions")
     parser.add_argument("--physics", help="the physics binding the simulation may reach; none when it may reach none")
-    parser.add_argument("--build", help="a folder of its own, emptied first, to build the simulation as pomar reads it once the check has passed")
+    parser.add_argument("--build", help="a folder to make the build's own folder in, removed when the check ends, to build the simulation as pomar reads it once the check has passed")
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
@@ -719,8 +735,8 @@ def main():
             if kind in ("word", "directive") and value in FOREIGN:
                 refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
     if args.build and not refusals:
-        refusals += backstop(
-            args.project, args.build, args.pomar, allowed, externs,
+        refusals += backstop_in(
+            args.build, args.project, args.pomar, allowed, externs,
             physics_entries, emitted,
         )
     for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
