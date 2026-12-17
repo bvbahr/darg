@@ -39,7 +39,8 @@ import tests.wheel_axis_tests;
 import tests.wheel_motor_tests;
 import tests.wheel_shape_tests;
 
-fn main() {
+// Every module, once: a pass that finds them, then a pass that runs the ones asked for.
+fn modules() {
     harness::module("tuning_tests", tuning_tests::run);
     harness::module("look_tests", look_tests::run);
     harness::module("course_tests", course_tests::run);
@@ -68,5 +69,12 @@ fn main() {
     harness::module("wheel_shape_tests", wheel_shape_tests::run);
     harness::module("obstacle_tests", obstacle_tests::run);
     harness::module("tilt_tests", tilt_tests::run);
+}
+
+fn main() {
+    harness::discover();
+    modules();
+    harness::validate();
+    modules();
     harness::finish();
 }

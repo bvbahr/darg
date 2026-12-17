@@ -13,11 +13,18 @@ import std;
 var failures: i64;
 
 // The modules named on the command line (`mise run test -- drive_tests`); none named runs them all.
-var requested:        const u8[:][>..] = [];
-var requested_loaded: bool;
-// What `module` has met: every module `main` lists, and those of them that ran.
-var known: const u8[:][>..] = [];
-var ran:   const u8[:][>..] = [];
+var requested: const u8[:][>..] = [];
+// Every module `main` lists, found in the first of its two passes, and those of them that ran in the second.
+var discovering: bool;
+var known:       const u8[:][>..] = [];
+var ran:         const u8[:][>..] = [];
+
+// Starts the first pass, which finds the modules without running them.
+fn discover() {
+    let all = args();
+    for i in 1..all.len { requested.push(all[i]); }
+    discovering = true;
+}
 
 fn check(name: const u8[:], passed: bool) {
     if passed {
@@ -64,23 +71,21 @@ fn listed(names, name: const u8[:]) -> bool {
 }
 
 // Runs `Run`, one test module's `run`, unless modules were named on the command line and this is not
-// among them. `main` lists every module through this, so that list is also where the names come from.
+// among them. While `discovering`, it only notes the name. `main` lists every module through this, in one
+// function it calls twice (see `validate`), so that list is also where the names come from.
 fn module<Run>(name: const u8[:]) {
-    if !requested_loaded {
-        let all = args();
-        for i in 1..all.len { requested.push(all[i]); }
-        requested_loaded = true;
-    }
-    known.push(name);
-    if requested.len == 0 || listed(requested, name) {
+    if discovering {
+        known.push(name);
+    } else if requested.len == 0 || listed(requested, name) {
         ran.push(name);
         Run();
     }
 }
 
-// Ends the run: a nonzero exit if any check failed or a module named on the command line is not one
-// `main` lists, so a mistyped name never reads as a pass.
-fn finish() {
+// Ends discovery: every module `main` lists is now known. A name on the command line that is not one fails
+// the run, before any test runs, so a mistyped name never reads as a pass.
+fn validate() {
+    discovering = false;
     var unknown = false;
     for name in requested {
         if !listed(known, name) {
@@ -94,6 +99,10 @@ fn finish() {
         print("known modules: ", names);
         exit(2);
     }
+}
+
+// Ends the run: a nonzero exit if any check failed.
+fn finish() {
     var names: u8[>..] = [];
     join(names, ran, ", ");
     if failures > 0 {
