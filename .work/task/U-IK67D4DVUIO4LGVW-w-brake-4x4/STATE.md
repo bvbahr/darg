@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -90,6 +90,7 @@ Full suite: 2m0s before, 2m5s after (debug); 1m22s release (builds included).
 - The lag gate is the least ratio at or above 1 - lag, the lag printed beside it; this is the same bound as W-ON-4X4's wording.
 - The filter `full_pedal` also matches T1's oracle test, so m5 failed three tests: the two full-pedal tests and T1's oracle `test_each_rear_wheel_locked_alone_holds_by_the_oracles_figure_at_the_full_pedal`. The filter `patch` in m17 likewise failed the box car's patch test as well as the 4x4's.
 - Astra r2 (01MA1SE7WF0YCT8A5KHFRYX62N): ready after fixes, all reporting; the lead corrected m12, m17, m19, m20 and the contact-load wording.
+- merged as #122 (CI green, run on the merged tree)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -98,10 +99,10 @@ Full suite: 2m0s before, 2m5s after (debug); 1m22s release (builds included).
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: theory leaves RL's lock open (margin +0.0071 is inside its approximation) and says a locked RL stays locked (hold +21.4) while a locked RR cannot (hold -25.9); the run settles it: on the 4x4 the full pedal locks only RL at both rates; RR keeps rolling at 0.80 at 60 Hz and 0.95 at 240 Hz, as the Goose line's figures did (0.807 / 0.925). Gating each wheel by its own least spin ratio, with T1's margin and hold as preconditions, makes a vacuous gate a reported failure.
-- [ ] learning: toolchain: a `mut` is only for pointer parameters; locals take `&mut x`; global initialisers are compile-time constants; a bare float literal can infer f64. Correctness: a test-name filter such as `full_pedal` also hits other files' tests. Performance: each test costs about one second in debug; the fixture arenas peak far under their size (largest 713 KB of 128 MB, two orders of magnitude over), left as they were; the outer arenas reach 107,428,784 of 256 MB. FFI and separating pomar from Box3D: nothing touched.
-- [ ] backlog: the fixture arenas (64 and 128 MB) hold peaks under 1 MB; shrinking them is a change of its own.
-- [ ] process: the Bash hook rejecting recursive-search shapes blocked plain `rg` pipes once; the mutation helper in env.sh saved a log per mutation.
+- [x] learning (→ L-VTW2XTKXRWXHV4DU, already recorded and corrected): theory leaves RL's lock open (margin +0.0071 is inside its approximation) and says a locked RL stays locked (hold +21.4) while a locked RR cannot (hold -25.9); the run settles it: on the 4x4 the full pedal locks only RL at both rates; RR keeps rolling at 0.80 at 60 Hz and 0.95 at 240 Hz, as the Goose line's figures did (0.807 / 0.925). Gating each wheel by its own least spin ratio, with T1's margin and hold as preconditions, makes a vacuous gate a reported failure.
+- [x] learning (→ L-EQWLULKPFLWPO6E2 for the filter; the arena peaks → B-UIUXQCFZDPODDQW6; the pomar language points are pomar's own AGENTS.md material, dropped): toolchain: a `mut` is only for pointer parameters; locals take `&mut x`; global initialisers are compile-time constants; a bare float literal can infer f64. Correctness: a test-name filter such as `full_pedal` also hits other files' tests. Performance: each test costs about one second in debug; the fixture arenas peak far under their size (largest 713 KB of 128 MB, two orders of magnitude over), left as they were; the outer arenas reach 107,428,784 of 256 MB. FFI and separating pomar from Box3D: nothing touched.
+- [x] backlog (→ B-UIUXQCFZDPODDQW6): the fixture arenas (64 and 128 MB) hold peaks under 1 MB; shrinking them is a change of its own.
+- [x] process (dropped: a host hook, and the helper is the coder's own): the Bash hook rejecting recursive-search shapes blocked plain `rg` pipes once; the mutation helper in env.sh saved a log per mutation.
 
 ## Log
 - 2026-12-17 initialized
@@ -110,3 +111,4 @@ Full suite: 2m0s before, 2m5s after (debug); 1m22s release (builds included).
 - 2026-12-17 W3.1, W3.3, W3.4 and W3.2 (W's and the added runs at 60/4 and shipped) pass; added-gate mutations M1-M11 done
 - 2026-12-17 evidence, comparison table and harvest written; release, check, test-timing pass
 - 2026-12-17 round 1 fixes: box3d-test 118 passed, per-test timings, mutation table, lock reading, T2b rows, window comment
+- 2026-12-17 phase execute → finalize

@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -73,6 +73,7 @@ Wall time per test, each passing test run alone as `mise run test -- [--release]
 - centred drift 60/4 1.24 / 2.39; centred drift shipped 1.64 / 2.64
 `mise run box3d-test`: 118 passed, 0 failed.
 - Astra r2 (01MA1S0PAEMMZ4A4N21VF8G7GN): ready after fixes, done by the lead: 240/4 drift also cites G:113 (4 sub-steps); centred control cites G:132 (60/4); W2.5 at 120 and 240 Hz back to main states none since G:125 states no sub-steps; arena comment's loader claim removed; mise run test-timing alone 1/0 before this commit.
+- merged as #121 (CI green, run on the merged tree)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -81,9 +82,9 @@ Wall time per test, each passing test run alone as `mise run test -- [--release]
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: judged on the 4x4, W's bounds hold: W0, W1.1 to W1.4, W2 launch, spin (at 240 Hz) and traction at 60/4, and W1.1 rest also at the shipped rate. Only recorded or diagnostic, with no bound: W1.1's sleep-off sink, W1.2 and W1.3 at the shipped rate, W2's spin at 60 Hz, traction at 60 Hz in 1 and in 8 sub-steps, and the centred drift control. The drift is the one row that depends on the rate (5.84 degrees at 60/4, 0.265 shipped, judged at shipped only by step_rate_test). Toolchain: none. FFI: none. Correctness: the heave decouples from pitch and roll, so the ring-down matches the spring's own frequency (1.9617 against 2.0 Hz). Performance: each test run alone takes 1.1 to 1.2 s in debug (spin_follows_the_road 1.76 s, centred drift shipped 1.64 s) and 2.2 to 3.0 s in release, as whole commands that include the build. Separating pomar from Box3D: the centred control removes the 60/4 drift (5.84 to 0.0063 degrees) but moves centre and shares together, so it does not say which of them the solver's sub-step acts on.
-- [ ] learning: loading the 4x4's vehicle and assembly into a test arena needs well over 64 MB (peak 107 MB); a test arena for the 4x4 is 160 MB (ARENA_BYTES, 1.5 times the peak rounded up).
-- [ ] process: `tools/project-mise mise install --locked` fails on a tera template for a GH_TOKEN variable in an ancestor mise config; the pinned tools were already installed so setup went on without it.
+- [x] learning (→ L-N6SJAZZPQCXH22A5): judged on the 4x4, W's bounds hold: W0, W1.1 to W1.4, W2 launch, spin (at 240 Hz) and traction at 60/4, and W1.1 rest also at the shipped rate. Only recorded or diagnostic, with no bound: W1.1's sleep-off sink, W1.2 and W1.3 at the shipped rate, W2's spin at 60 Hz, traction at 60 Hz in 1 and in 8 sub-steps, and the centred drift control. The drift is the one row that depends on the rate (5.84 degrees at 60/4, 0.265 shipped, judged at shipped only by step_rate_test). Toolchain: none. FFI: none. Correctness: the heave decouples from pitch and roll, so the ring-down matches the spring's own frequency (1.9617 against 2.0 Hz). Performance: each test run alone takes 1.1 to 1.2 s in debug (spin_follows_the_road 1.76 s, centred drift shipped 1.64 s) and 2.2 to 3.0 s in release, as whole commands that include the build. Separating pomar from Box3D: the centred control removes the 60/4 drift (5.84 to 0.0063 degrees) but moves centre and shares together, so it does not say which of them the solver's sub-step acts on.
+- [x] learning (→ L-TWFPA7QW46CPPUYG): loading the 4x4's vehicle and assembly into a test arena needs well over 64 MB (peak 107 MB); a test arena for the 4x4 is 160 MB (ARENA_BYTES, 1.5 times the peak rounded up).
+- [x] process (dropped: an ancestor mise config on this host, not the repo's): `tools/project-mise mise install --locked` fails on a tera template for a GH_TOKEN variable in an ancestor mise config; the pinned tools were already installed so setup went on without it.
 
 ## Log
 - 2026-12-17 initialized
@@ -92,3 +93,4 @@ Wall time per test, each passing test run alone as `mise run test -- [--release]
 - 2026-12-17 W0 to W1.4 pass on the 4x4 (22 tests in classic_w_rest_drive_test, W2 and centred control too, none missed)
 - 2026-12-17 W2 passes on the 4x4 at 60/4 and shipped, none missed
 - 2026-12-17 the mutations are done: every assertion fails its own defect (mut/LOG.md)
+- 2026-12-17 phase execute → finalize
