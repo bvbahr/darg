@@ -18,6 +18,7 @@ import darg::sim::tuning;
 import darg::view::course_drawing;
 import darg::view::look;
 import darg::view::scene;
+import darg::view::transform;
 import std::io;
 import std::math;
 
@@ -33,6 +34,8 @@ const float AIM_HEIGHT = 2.5f;
 const float ALPHA = 0.5f;
 // The pixels of the prop's silhouette must number at least this many.
 const int LEAST_PIXELS = 50;
+// The drawing places a prop's mesh unscaled.
+const frame::Vec3 PROP_SCALE = { 1.0f, 1.0f, 1.0f };
 // The authored place must be at least this many times the prop's own projected size from where it is seen.
 const float AUTHORED_APART = 2.0f;
 
@@ -55,7 +58,15 @@ fn bool check(renderer::Renderer* renderer, world::World* world, tuning::Tuning*
 	bool passed;
 	@pool()
 	{
-		renderer.draw_from(view_projection, eye, look.free_camera.far, look, world.draws(ALPHA), width, height);
+		scene::Draw[] draws = world.draws(ALPHA);
+		// The pixels cannot tell the pose half way between the steps from either end of it, a few centimetres apart: the model
+		// matrix the prop is drawn with is held to the simulated pose's, and to differ from the authored one's, to the bit.
+		Matrix4f drawn = transform::model(draws[world.prop_slot(0)].placement);
+		Matrix4f wanted = transform::model(transform::plain(simulated, PROP_SCALE));
+		Matrix4f put = transform::model(transform::plain(authored, PROP_SCALE));
+		bool exact = drawn.m == wanted.m;
+		bool moved = drawn.m != put.m;
+		renderer.draw_from(view_projection, eye, look.free_camera.far, look, draws, width, height);
 		readback::Pixels seen = readback::read(width, height);
 		renderer.draw_from(view_projection, eye, look.free_camera.far, look, world.draws(ALPHA, prop), width, height);
 		readback::Pixels alone = readback::read(width, height);
@@ -101,6 +112,8 @@ fn bool check(renderer::Renderer* renderer, world::World* world, tuning::Tuning*
 			AUTHORED_APART,
 			passed ? "pass" : "FAIL"
 		);
+		io::printfn("props: its model matrix is the pose half way between the last two steps to the bit, and not the authored one: %s", exact && moved ? "pass" : "FAIL");
+		passed &= exact && moved;
 	};
 	return passed;
 }

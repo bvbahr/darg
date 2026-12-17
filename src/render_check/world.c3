@@ -54,15 +54,18 @@ fn void World.close(&self)
 	self.simulation.destroy();
 }
 
-// The part of the drawing that is the course's prop `index`.
-fn course_drawing::Part* World.prop_part(&self, usz index)
+// Where the course's prop `index` is among the drawing's parts, and so among its draws.
+fn usz World.prop_slot(&self, usz index)
 {
-	foreach (&part : self.drawing.parts)
+	foreach (slot, &part : self.drawing.parts)
 	{
-		if (part.follows == course_drawing::Follows.PROP && part.index == (sz)index) return part;
+		if (part.follows == course_drawing::Follows.PROP && part.index == (sz)index) return (usz)slot;
 	}
 	unreachable("the course has no prop %d", index);
 }
+
+// The part of the drawing that is the course's prop `index`.
+fn course_drawing::Part* World.prop_part(&self, usz index) => &self.drawing.parts[(sz)self.prop_slot(index)];
 
 // The frame's draws at `alpha` of the way between the simulation's last two steps, without the part `left_out` if it is one,
 // in the temporary allocator.

@@ -86,9 +86,11 @@ void main()
 		// derivatives, which is up to a root two wider on the diagonal, nor the integral over a square pixel turned
 		// against the grid.
 		vec2 footprint = vec2(length(vec2(dFdx(vWorld.x), dFdy(vWorld.x))), length(vec2(dFdx(vWorld.z), dFdy(vWorld.z))));
-		// A face that lies along an axis has no lines of that axis's train on it.
-		float cx = abs(n.x) > 0.99 ? 0.0 : lineCover(vWorld.x, footprint.x, uGrid.x, uGrid.y);
-		float cz = abs(n.z) > 0.99 ? 0.0 : lineCover(vWorld.z, footprint.y, uGrid.x, uGrid.y);
+		// A line is a width on the surface, so its width along x or z is the width times how fast that coordinate changes
+		// along the surface: 1 on flat ground, 0 on a face that lies in the axis's plane, which then has none of its lines.
+		vec2 slope = vec2(length(n.yz), length(n.xy));
+		float cx = lineCover(vWorld.x, footprint.x, uGrid.x, uGrid.y * slope.x);
+		float cz = lineCover(vWorld.z, footprint.y, uGrid.x, uGrid.y * slope.y);
 		base = mix(base, uGridColor, 1.0 - (1.0 - cx) * (1.0 - cz));
 	}
 	vec3 ambient = mix(vec3(1.0), uSky, uAmbient.y) * uAmbient.x;

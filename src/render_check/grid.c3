@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The grid's render checks: the ground's lines are box-filtered analytically (D-QA3UJYZJ32ROJGN7), so they must show far off as
-// their cells' mean and not as moire, match the share of each pixel they cover, pixel by pixel, on the ground and on a wall
-// lying in a grid plane, and show two distinct line directions on the floor from a fixed pose. The first two are Goose's checks
+// their cells' mean and not as moire, match the share of each pixel they cover, pixel by pixel, on the ground, on slopes
+// and on a wall lying in a grid plane, and show two distinct line directions on the floor from a fixed pose. The first two are Goose's checks
 // (its src/render_check.goose) with Goose's figures; the third is what the smoke test cannot prove, as the demo's bearing
 // turns on the wall clock. Each draws gridded black lines over a grey of 0.5, under all-ambient light, so a pixel's linear
 // light is the grey times the share the lines leave.
@@ -70,15 +70,20 @@ struct Flat
 	frame::Vec3 corner;
 	float pixel;
 	float width;
+	// Degrees the surface is turned about `right` from facing the eye, so that its lines come out narrower along the axes
+	// it slopes across: by the length of the axis's projection onto the surface.
+	float tilt;
 }
 
 // c3fmt off
 const Flat[*] FLATS = {
-	{ "near lines are drawn sharp at their width", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.02f, 0.1f },
-	{ "lines under a pixel wide are drawn a pixel wide and fainter", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.3f, 0.05f },
-	{ "lines filling most of a cell take their neighbours' share", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.45f, 0.6f },
-	{ "lines easing to their mean take their neighbours' share", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.7f, 0.05f },
-	{ "a wall in a grid plane takes only the lines across it", WALL_RIGHT, WALL_DOWN, WALL_CORNER, 0.02f, 0.1f },
+	{ "near lines are drawn sharp at their width", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.02f, 0.1f, 0.0f },
+	{ "lines under a pixel wide are drawn a pixel wide and fainter", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.3f, 0.05f, 0.0f },
+	{ "lines filling most of a cell take their neighbours' share", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.45f, 0.6f, 0.0f },
+	{ "lines easing to their mean take their neighbours' share", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.7f, 0.05f, 0.0f },
+	{ "a wall in a grid plane takes only the lines across it", WALL_RIGHT, WALL_DOWN, WALL_CORNER, 0.02f, 0.1f, 0.0f },
+	{ "a slope of 30 degrees narrows the lines across it", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.02f, 0.1f, 30.0f },
+	{ "a slope of 75 degrees narrows the lines across it", ABOVE_RIGHT, ABOVE_DOWN, ABOVE_CORNER, 0.02f, 0.1f, 75.0f },
 };
 // c3fmt on
 
@@ -220,10 +225,18 @@ fn Matrix4f square_on(frame::Vec3 right, frame::Vec3 down, frame::Vec3 corner, f
 fn bool flat_grid_matches(renderer::Renderer* renderer, Flat* flat, int width, int height)
 {
 	// Beyond the screen's edges on every side, so the surface covers it whole.
-	frame::Vec3 across = flat.right * (flat.pixel * (float)width * FLAT_REACH);
-	frame::Vec3 along = flat.down * (flat.pixel * (float)height * FLAT_REACH);
-	frame::Vec3 origin = flat.corner - (across + along) * (1.0f / FLAT_REACH);
 	frame::Vec3 toward_eye = flat.down.cross(flat.right);
+	// Down the screen the surface also moves toward the eye, so it is turned about `right` by `flat.tilt`.
+	frame::Vec3 down = flat.down + toward_eye * math::tan(math::deg_to_rad(flat.tilt));
+	frame::Vec3 across = flat.right * (flat.pixel * (float)width * FLAT_REACH);
+	frame::Vec3 along = down * (flat.pixel * (float)height * FLAT_REACH);
+	frame::Vec3 origin = flat.corner - (across + along) * (1.0f / FLAT_REACH);
+	// What the shader reads a line's width through: the length of each axis's projection onto the surface, which is the
+	// length of the other two components of the unit normal.
+	frame::Vec3 turned = flat.right.cross(down);
+	frame::Vec3 normal = turned / turned.length();
+	double slope_x = math::hypot((double)normal.y, (double)normal.z);
+	double slope_z = math::hypot((double)normal.x, (double)normal.y);
 	scene::Draw[1] draws = { gridded_grey(upload_square(renderer, origin, along, across)) };
 	look::Look look = black_lines(flat.width);
 	renderer.draw_from(square_on(flat.right, flat.down, flat.corner, flat.pixel, width, height), flat.corner + toward_eye, FLAT_FAR, &look, &draws, width, height);
@@ -233,10 +246,10 @@ fn bool flat_grid_matches(renderer::Renderer* renderer, Flat* flat, int width, i
 	@pool()
 	{
 		readback::Pixels pixels = readback::read(width, height);
-		double[] x_columns = axis_covers(flat.corner.x, flat.right.x * flat.pixel, width, flat.width);
-		double[] x_rows = axis_covers(flat.corner.x, flat.down.x * flat.pixel, height, flat.width);
-		double[] z_columns = axis_covers(flat.corner.z, flat.right.z * flat.pixel, width, flat.width);
-		double[] z_rows = axis_covers(flat.corner.z, flat.down.z * flat.pixel, height, flat.width);
+		double[] x_columns = axis_covers(flat.corner.x, flat.right.x * flat.pixel, width, flat.width * slope_x);
+		double[] x_rows = axis_covers(flat.corner.x, down.x * flat.pixel, height, flat.width * slope_x);
+		double[] z_columns = axis_covers(flat.corner.z, flat.right.z * flat.pixel, width, flat.width * slope_z);
+		double[] z_rows = axis_covers(flat.corner.z, down.z * flat.pixel, height, flat.width * slope_z);
 		for (int y = 0; y < height; y++)
 		{
 			for (int x = 0; x < width; x++)
@@ -259,12 +272,12 @@ fn bool flat_grid_matches(renderer::Renderer* renderer, Flat* flat, int width, i
 // The lines' share of each of `count` pixels along a screen edge, whose centres lie at `start` plus `step` times the pixel's
 // index and a half along one grid axis, in cells of a metre. A `step` of 0 means the axis does not change along that edge,
 // and its share is left to the other edge's. In the temporary allocator.
-fn double[] axis_covers(float start, float step, int count, float width)
+fn double[] axis_covers(float start, float step, int count, double width)
 {
 	double[] covers = mem::talloc_array(double, (usz)count);
 	for (int i = 0; i < count; i++)
 	{
-		covers[i] = step == 0.0f ? 0.0 : counted_cover((double)start + (double)step * ((double)i + 0.5), math::abs((double)step), (double)width);
+		covers[i] = step == 0.0f ? 0.0 : counted_cover((double)start + (double)step * ((double)i + 0.5), math::abs((double)step), width);
 	}
 	return covers;
 }

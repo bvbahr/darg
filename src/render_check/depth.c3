@@ -44,22 +44,21 @@ fn bool check(renderer::Renderer* renderer, look::FreeCameraTuning* lens, frame:
 	usz cube_id = renderer.upload(&cube);
 	pose::Transform ground_at = pose::IDENTITY;
 	ground_at.position = { 0.0f, -GROUND_THICKNESS * 0.5f, 0.0f };
-	scene::Draw[2] draws = {
-		{
-			.mesh = cube_id,
-			.placement = transform::plain(ground_at, { GROUND_SIZE, GROUND_THICKNESS, GROUND_SIZE }),
-			.colour = colour::opaque(GROUND)
-		}, // Centred on the ground's top, as thin as twice the rise: its top is the rise above it.
-		{ .mesh = cube_id, .placement = transform::plain(pose::IDENTITY, { MARKER_SIZE, 2.0f * MARKER_RISE, MARKER_SIZE }), .colour = colour::opaque(MARKER) },
-	};
+	scene::Draw ground = { .mesh = cube_id, .placement = transform::plain(ground_at, { GROUND_SIZE, GROUND_THICKNESS, GROUND_SIZE }), .colour = colour::opaque(GROUND) };
+	// Centred on the ground's top, as thin as twice the rise: its top is the rise above it.
+	scene::Draw marker = { .mesh = cube_id, .placement = transform::plain(pose::IDENTITY, { MARKER_SIZE, 2.0f * MARKER_RISE, MARKER_SIZE }), .colour = colour::opaque(MARKER) };
+	// The opaque draws go in either order: the marker drawn after its ground would show over it with no depth test at all, so
+	// it must also show when drawn first, which only the depth test gives it.
+	scene::Draw[2][2] orders = { { ground, marker }, { marker, ground } };
+	String[2] order_names = { "after", "before" };
 	// Unlit: the colours are what the frame must show.
 	look::Look unlit = { .light = { .toward = frame::UP, .ambient = 1.0f, .specular_power = 1.0f } };
 	bool passed = true;
-	foreach (distance : DISTANCES)
+	foreach (order, &draws : orders) foreach (distance : DISTANCES)
 	{
 		frame::Vec3 eye = home * distance;
 		Matrix4f view_projection = readback::looking(lens, eye, { 0.0f, 0.0f, 0.0f }, width, height);
-		renderer.draw_from(view_projection, eye, lens.far, &unlit, &draws, width, height);
+		renderer.draw_from(view_projection, eye, lens.far, &unlit, draws, width, height);
 		int shown, sampled;
 		@pool()
 		{
@@ -81,8 +80,9 @@ fn bool check(renderer::Renderer* renderer, look::FreeCameraTuning* lens, frame:
 		int wanted = (int)math::ceil(LEAST_SHOWN * (float)(SAMPLES * SAMPLES));
 		bool holds = sampled == SAMPLES * SAMPLES && shown >= wanted;
 		io::printfn(
-			"depth: a marker %g mm above its ground, seen from %d m, shows over it at %d of %d points, at least %d wanted: %s",
+			"depth: a marker %g mm above its ground, drawn %s it, seen from %d m, shows over it at %d of %d points, at least %d wanted: %s",
 			MARKER_RISE * 1000.0f,
+			order_names[order],
 			(int)(home.length() * distance),
 			shown,
 			sampled,
