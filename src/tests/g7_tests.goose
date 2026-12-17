@@ -126,7 +126,7 @@ fn circle_arc(world: physics::World, start: const course::Start&, radius: f32, s
     let left = physics::rotate(q, frame::LEFT);
     var out = Arc { enters: -1.0, leaves: -1.0 };
     var phi: f32 = 0.0;
-    for _ in (2.0 * PI / CIRCLE_STEP) as i64 {
+    for _ in floor(2.0 * PI / CIRCLE_STEP) as i64 {
         phi += CIRCLE_STEP;
         let p = start.position + left * (radius * (1.0 - cos(phi))) + forward * (radius * sin(phi));
         let hit = course_world::surface_below(world, p);
@@ -192,7 +192,7 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     var rear_in = -1;
     var rear_out = -1;
     var finished = -1;
-    let limit = ((ENTRY_TIMES * arc.leaves + AFTER_EXIT + 2.0) / dt) as i64;
+    let limit = floor((ENTRY_TIMES * arc.leaves + AFTER_EXIT + 2.0) / dt) as i64;
     for _ in limit {
         let before = trace[trace.len - 1];
         scenario::course_step(s, car::Controls { throttle: scenario::held_throttle(speed, motion::ground_speed(before)),
@@ -222,14 +222,14 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     let patch_grip = theory::tyre(r).friction * fixtures::material_friction(crossing.patch) * GRAVITY;
     // The windows the bounds read, each inside the run: the second before the entry, 0.3 s after it, and the second
     // from the rear axle's exit.
-    let after_at = front_in - 1 + (DROP_WITHIN / dt + 0.5) as i64;
-    let return_to = rear_out - 1 + (RETURN_WITHIN / dt + 0.5) as i64;
+    let after_at = front_in - 1 + round(DROP_WITHIN / dt) as i64;
+    let return_to = rear_out - 1 + round(RETURN_WITHIN / dt) as i64;
     let windows = enters >= BEFORE_ENTRY && after_at < filtered.len && return_to < filtered.len;
     harness::check(str("G7: the run holds the second before the patch, 0.3 s after entering it and the second after leaving it, ", label), windows);
     guard windows else { return; }
     if crossing.wet {
         harness::within(str("G7: the speed held through the recovery, ", label, ", share off"),
-                        motion::speed_error(trace[..], speed, 0.0, trace[rear_out + (RETURN_WITHIN / dt + 0.5) as i64].time), 0.0, motion::HELD_SPEED_TOLERANCE);
+                        motion::speed_error(trace[..], speed, 0.0, trace[return_to + 1].time), 0.0, motion::HELD_SPEED_TOLERANCE);
     }
     let before_patch = sweep::mean_abs(filtered[..], trace[..], enters - BEFORE_ENTRY, enters);
     let after = abs(filtered[after_at]);
@@ -238,7 +238,7 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     harness::within(str("G7: the lateral acceleration falls under the patch's limit in time, ", label, ", share of its mu g"),
                     after / patch_grip, 0.0, DROP_TO);
     var back: f32 = 0.0;
-    for i in (RETURN_WITHIN / dt + 0.5) as i64 + 1 {
+    for i in round(RETURN_WITHIN / dt) as i64 + 1 {
         back = max(back, abs(filtered[rear_out - 1 + i]));
     }
     harness::measure(str("G7: the most lateral acceleration within 1 s of the rear axle's exit, ", label, ", share of before"), back / before_patch);

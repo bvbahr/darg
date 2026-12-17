@@ -287,7 +287,7 @@ fn controls_at(keys: Key[:], seconds: f32) -> car::Controls {
 fn run(s: Scenario&, keys: Key[:], seconds: f32) -> Sample[>..] {
     var trace: Sample[>..] = [];
     trace.push(sample(s));
-    let steps = (seconds / s.config.step + 0.5) as i64;
+    let steps = round(seconds / s.config.step) as i64;
     for _ in steps {
         step(s, controls_at(keys, time(s)));
         trace.push(sample(s));
@@ -387,7 +387,7 @@ fn held_throttle(target: f32, speed: f32) -> f32 {
 fn run_holding_speed(s: Scenario&, target: f32, steer: f32, seconds: f32) -> Sample[>..] {
     var trace: Sample[>..] = [];
     trace.push(sample(s));
-    for _ in (seconds / s.config.step + 0.5) as i64 {
+    for _ in round(seconds / s.config.step) as i64 {
         step(s, car::Controls { throttle: held_throttle(target, planar_speed(s)), brake: 0.0, handbrake: 0.0, steer: steer });
         trace.push(sample(s));
     }
@@ -401,7 +401,7 @@ fn run_holding_speed(s: Scenario&, target: f32, steer: f32, seconds: f32) -> Sam
 // to hold that planar speed. Records every step, the starting state first.
 fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold: f32, frame_hz: i64,
              seconds: f32) -> Sample[>..] {
-    guard (1.0 / s.config.step + 0.5) as i64 == t.step_hz else {
+    guard round(1.0 / s.config.step) as i64 == t.step_hz else {
         abort(str("the scenario steps at ", 1.0 / s.config.step, " Hz, the tuning at ", t.step_hz));
     }
     var trace: Sample[>..] = [];
@@ -409,7 +409,7 @@ fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold
     var keys = bindings::KeySteer { value: 0.0 };
     var reversing = false;
     var pace = stepper::paced(t.step_hz, frame_hz);
-    for _ in (seconds * frame_hz + 0.5) as i64 {
+    for _ in round(seconds * frame_hz) as i64 {
         var cmd = bindings::to_command(readings, t.input, keys, car::speed(s.car), 1.0 / frame_hz);
         for _ in stepper::advance_paced(pace) {
             if hold > 0.0 { cmd.throttle = held_throttle(hold, planar_speed(s)); }

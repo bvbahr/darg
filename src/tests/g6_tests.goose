@@ -186,7 +186,7 @@ fn course_stop(c: const course::Course&, r: rig::Rig, surface: Surface, name: co
     var entry = -1;
     var apart: f32 = 0.0;
     var calm = 0;
-    let limit = ((COURSE_SECONDS + 4.0) * t.step_hz) as i64;
+    let limit = floor((COURSE_SECONDS + 4.0) * t.step_hz) as i64;
     for _ in limit {
         let at = trace[trace.len - 1];
         if entry < 0 && physics::transform_point(at.at, float3 { 0.0, 0.0, rig::rear_z(r) }).z >= line { entry = trace.len - 1; }
@@ -194,7 +194,7 @@ fn course_stop(c: const course::Course&, r: rig::Rig, surface: Surface, name: co
         trace.push(scenario::course_sample(s));
         apart = max(apart, abs(trace[trace.len - 1].at.p.x - start.position.x));
         calm = if entry >= 0 && motion::ground_speed(trace[trace.len - 1]) < motion::REST_SPEED { calm + 1 } else { 0 };
-        guard calm < (motion::REST_HELD * t.step_hz) as i64 + 1 else { break; }
+        guard calm < floor(motion::REST_HELD * t.step_hz) as i64 + 1 else { break; }
     }
     harness::check(str("G6: ", label, " reaches the braking line"), entry >= 0);
     guard entry >= 0 else { return; }
@@ -225,7 +225,7 @@ fn braking_line(c: const course::Course&) -> f32 {
 fn notes_state_the_model(c: const course::Course&, r: rig::Rig) {
     for surface in SURFACES {
         let model = model_stop(r, surface, surface.speed);
-        let tenths = (model.distance * 10.0 + 0.5) as i64;
+        let tenths = round(model.distance * 10.0) as i64;
         let figure = str(tenths / 10, ".", tenths % 10, " m");
         let start = c.starts[course::start_named(c, surface.start)];
         harness::near(str("G6: the line is as far ahead of ", surface.start, " as its note says, m"), braking_line(c) - start.position.z, LINE_AHEAD, 0.0001);

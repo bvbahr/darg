@@ -13,8 +13,8 @@ import rig;
 import tests.motion;
 import tests.scenario;
 
-// The ramp's rate, the moving mean the series are read through, the seconds a peak must stand unbeaten, the
-// longest a ramp runs, and how often (in seconds) it looks whether it has peaked.
+// The ramp's rate, the moving mean the series are read through, the seconds a peak must stand unbeaten and the
+// longest a ramp runs.
 let RAMP_DEGREES: f32 = 0.5;
 let FILTER:       f32 = 0.25;
 let HOLD:         f32 = 2.0;
@@ -62,9 +62,9 @@ fn ramp(r: rig::Rig, material: const u8[:], speed: f32, out: Ramp&) {
     var raw_front: f32[>..] = [];
     var raw_rear:  f32[>..] = [];
     var raw_side:  f32[>..] = [];
-    let window = max(1, (FILTER / dt + 0.5) as i64);
+    let window = max(1, round(FILTER / dt) as i64);
     var i = 0;
-    for _ in ((LIMIT + 1.0) / dt) as i64 {
+    for _ in floor((LIMIT + 1.0) / dt) as i64 {
         let steer = command(r, i * dt);
         scenario::step(s, car::Controls { throttle: scenario::held_throttle(speed, scenario::planar_speed(s)),
                                           brake: 0.0, handbrake: 0.0, steer: steer });
@@ -106,7 +106,7 @@ fn held(r: rig::Rig, material: const u8[:], speed: f32, ramp: const Ramp&, secon
     var s = scenario::rolling(r, scenario::uniform(scenario::the_games(), material), speed);
     defer scenario::destroy(s);
     var trace: scenario::Sample[>..] = [scenario::sample(s)];
-    let steps = ramp.plateau + (seconds / ramp.step + 0.5) as i64;
+    let steps = ramp.plateau + round(seconds / ramp.step) as i64;
     for i in steps {
         let steer = ramp.steer[min(i, ramp.plateau)];
         scenario::step(s, car::Controls { throttle: scenario::held_throttle(speed, scenario::planar_speed(s)),

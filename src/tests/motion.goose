@@ -383,7 +383,7 @@ fn front_course(s: scenario::Sample) -> f32 {
 // The mean of `series` over each sample and the `window` seconds before it, `step` seconds apart: the moving
 // mean a noisy measure is read through. A sample early in the series has fewer to average.
 fn moving_mean(series: f32[:], window: f32, step: f32) -> f32[>..] {
-    let n = max(1, (window / step + 0.5) as i64);
+    let n = max(1, round(window / step) as i64);
     var out:   f32[>..] = [];
     var total: f32      = 0.0;
     for i in series.len {

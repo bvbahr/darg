@@ -351,6 +351,10 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - **Repeatability.** `g7_tests` and `g10_tests` run under `goose run` at -O2 (what `mise run test` and CI use), -O1 and -O0: every printed figure identical, so R30's 1.99 % and the dry 36 km/h plateau 0.9103 against 0.8995 are the same at each inlining level. `--debug` is not a supported configuration: it stops on a lossy float-to-integer cast in `sweep.goose:65`, as the untouched g4b_tests does at `g4b_tests.goose:251`; the repo's other build is `goose build` of the windowed entry points, which runs no tests.
 - **Mutations:** the old `(len - 1)` limit fails the boundary test; a 0.001 bound on the recovery's held speed fails it; one step added to the exact termination fails the three G10 checks; a lock threshold of -1 fails the 12 window checks.
 
+### Step 7, fix round 3 (astra's review of 994eea2, FIX)
+- **Confirmation boundary:** the peak at index 3 is confirmed on the sixth sample, so the limit falling there still finds it (`sweep[..6]`, limit 6) and the limit one step before is a timeout (`sweep[..5]`, limit 5). Mutations: `(len - 1)`, `(len + 1)` and the timeout judged before the peak each fail their own check.
+- **Casts:** every float-to-integer cast of g6, g7, g9, g10, `sweep` and the helpers they run through is an explicit `round(...)` or `floor(...)`; `helper_tests`, `g6_tests`, `g7_tests`, `g9_tests` and `g10_tests` pass under `goose run --debug`. The five casts in `scenario.goose` and `motion.goose` were needed for that; the rest of the suite (g4b, ...) is a backlog item.
+
 ### Design measurements (ff4720e; the stop rows were void and are replaced above)
 
 - **Rig.** 1687 kg; wheelbase 2.54 m; centre-of-gravity height 0.648 m; rear share 0.495. Centre x −0.023 m. Corner shares FL 0.244, FR 0.261, RL 0.239, RR 0.256. Frontal area by skelly's rule 2.11 × 1.85 = 3.91 m².
@@ -413,6 +417,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] backlog: the float-to-integer casts of the shared helpers and g4b (e.g. `g4b_tests.goose:251`, 1200.4999 as i64) abort under `goose run --debug`; make each an explicit `round(...)` or `floor(...)` so the suite runs under `--debug`
 - [ ] backlog: anti-roll bars are parsed from the vehicle (`vehicle::Bar`) but not simulated: nothing in the car or the suspension reads them, so `theory::roll`'s "springs and anti-roll" is springs only (G9's anti-roll mutation doubles the springs' stiffness in the joint)
 - [ ] decision: the rig refuses an axle whose two wheels carry unequal output or link-shaft gains, because the torque model splits an axle evenly (owner, s5a-step4 sheet, 2026-12-17)
 - [ ] backlog: an unevenly geared (biased) axle, derived in the torque model, when a vehicle needs one
@@ -481,3 +486,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-17 PLAN step 7 done: G6, G7, G9 and G10 gated and measured, the road.json notes from G6's model, the four mutations run and recorded; the rear axle on the braking line (the front fails ice by 1.5 points) and the 0.1 s filter of the transitions are the owner's to judge
 - 2026-12-17 step 7 review: FIX; held-speed checks, the verified dry circle, the mean of magnitudes, G10's filtered series and per-step stop, the locked deceleration and the drag-under-lock mutation fixed; G9 and the anti-roll bars wait for the owner
 - 2026-12-17 step 7 review round 2: G10's limit counts len steps, exact termination in step counts, the wet recovery's held speed bounded, G6's lock window verified, g7 and g10 identical at -O2, -O1 and -O0; R45 ice and the circle tolerance still wait for the owner.
+- 2026-12-17 step 7 review round 3: the confirmation boundary tested at the sample it falls on, the step-7 casts and the helpers they use explicit, those five modules clean under `--debug`.

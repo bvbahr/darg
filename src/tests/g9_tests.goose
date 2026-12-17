@@ -59,7 +59,7 @@ fn lean(r: rig::Rig, steers: f32[6], sign: f32, side: const u8[:]) {
     var trace: scenario::Sample[>..] = [scenario::sample(s)];
     for phase in 1 + LEVELS_G.len {
         let steer = if phase == 0 { 0.0 } else { sign * steers[phase - 1] };
-        for _ in (STEP_SECONDS / s.config.step + 0.5) as i64 {
+        for _ in round(STEP_SECONDS / s.config.step) as i64 {
             scenario::step(s, car::Controls { throttle: scenario::held_throttle(SPEED, scenario::planar_speed(s)),
                                               brake: 0.0, handbrake: 0.0, steer: steer });
             trace.push(scenario::sample(s));

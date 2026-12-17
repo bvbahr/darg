@@ -201,7 +201,10 @@ fn smooths_and_finds_peaks() {
     let rising: f32[4] = [1.0, 2.0, 3.0, 4.0];
     harness::check("helpers: a series that has run 4 s times out at a limit of 4 s", motion::sweep_state(rising, 1.0, 2.0, false, 4.0) == motion::Sweep.TimedOut);
     harness::check("helpers: a series one step short of the limit runs on", motion::sweep_state(rising[..3], 1.0, 2.0, false, 4.0) == motion::Sweep.Running);
-    harness::check("helpers: a peak confirmed on the step the limit falls is still the peak", motion::sweep_state(sweep, 1.0, 2.0, false, 6.0) == motion::Sweep.Peaked);
+    // The peak (index 3) is confirmed with 2 s after it, on the sixth sample: the limit falling on that step still finds it,
+    // and one step before it is a timeout.
+    harness::check("helpers: a peak confirmed on the step the limit falls is the peak", motion::sweep_state(sweep[..6], 1.0, 2.0, false, 6.0) == motion::Sweep.Peaked);
+    harness::check("helpers: the limit one step before the confirmation times out", motion::sweep_state(sweep[..5], 1.0, 2.0, false, 5.0) == motion::Sweep.TimedOut);
     // The plateau starts at 0.98 of the peak, and the progression is the slip at 0.9 of it over the slip at it.
     let lateral: f32[6] = [1.0, 4.0, 4.6, 4.95, 5.0, 4.9];
     let slip:    f32[6] = [0.5, 1.0, 1.5, 2.0, 2.5, 2.6];
