@@ -36,7 +36,7 @@
     },
     "teardown-test": {
       "type": "test",
-      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3", "src/tests/sim_scene.c3", "src/tests/pinned_car.c3", "src/tests/fake_gpu.c3", "src/app/files.c3", "src/app/picture.c3", "src/app/reload.c3", "src/sources/**" ]
+      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3", "src/tests/sim_scene.c3", "src/tests/pinned_car.c3", "src/tests/fake_gpu.c3", "src/tests/content_dir.c3", "src/app/files.c3", "src/app/picture.c3", "src/app/reload.c3", "src/sources/**" ]
     }
   }
 }

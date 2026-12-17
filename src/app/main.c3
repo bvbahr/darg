@@ -117,36 +117,27 @@ fn int main(String[] args)
 		io::eprintfn("--bare needs --screenshot\n%s", USAGE);
 		return 2;
 	}
+	// Everything but the picture is read and built before the window opens: sources the cache lacks stop the game with the task
+	// that fetches them, and a course the world refuses (a start off the ground, a hull that is no solid) or a car that does not
+	// stand on its start stops it as a bad tuning does.
 	reload::Drive drive;
-	look::Look look;
-	course::Course proving_ground;
-	defer proving_ground.free();
-	if (!files::load_content(options.content, options.tuning_override, &drive.tuning, &look, &proving_ground)) return 1;
-	// Read before the window opens, as the course is: sources the cache lacks stop the game with the task that fetches them.
 	content::Refusal refusal;
-	if (!files::load_car(options.content, &drive.tuning, mem, &drive.car, &refusal))
+	if (!reload::stage(&drive, options.content, options.tuning_override, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return 1;
 	}
-	defer drive.car.free(mem);
-	return play(&options, &drive, &look, &proving_ground);
+	defer drive.free_staged();
+	return play(&options, &drive);
 }
 
-fn int play(Options* options, reload::Drive* drive, look::Look* look, course::Course* proving_ground)
+fn int play(Options* options, reload::Drive* drive)
 {
-	// Built before the window opens: a course the world refuses (a start off the ground, a hull that is no solid) or a car
-	// that does not stand on its start stops the game as a bad tuning does.
 	content::Refusal refusal;
 	tuning::Tuning* tuning = &drive.tuning;
+	look::Look* look = &drive.look;
+	course::Course* proving_ground = &drive.course;
 	sim::Sim* sim = &drive.sim;
-	sim::CarSource source = drive.car.source();
-	if (!sim::create(tuning, proving_ground, &source, sim, &refusal))
-	{
-		io::eprintfn("%s", refusal.message());
-		return 1;
-	}
-	defer sim.destroy();
 	context::Context context;
 	defer context.close();
 	if (catch err = context.open("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .gamepad = true }))
@@ -166,7 +157,7 @@ fn int play(Options* options, reload::Drive* drive, look::Look* look, course::Co
 
 	// What the course and the 4x4 look like, uploaded once and again at each reload (picture.c3).
 	picture::Uploader uploader = gpu::uploader(&renderer);
-	if (!drive.picture.build(&uploader, proving_ground, &drive.car.driven, sim, &refusal))
+	if (!drive.draw(&uploader, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return 1;
@@ -230,15 +221,16 @@ fn int play(Options* options, reload::Drive* drive, look::Look* look, course::Co
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		if (inspected.reload_pressed())
 		{
-			if (reload::reload(drive, options.content, options.tuning_override, proving_ground, &uploader, &refusal))
+			if (reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal))
 			{
-				// The drive starts again as a new one: its rate, its launch and the camera behind it are the new tuning's. What the
-				// reload took is not a frame of the drive's time.
+				// The drive starts again as a new one: its rate, its launch, the course and the cameras are the new documents'. What
+				// the reload took is not a frame of the drive's time.
 				io::eprintfn("reload: the drive restarts at \"%s\"", tuning.vehicle.start.str());
 				stepper = stepper::create(tuning.step_hz);
 				carried = { };
 				key_steer = { };
 				camera = camera::create(&look.camera, sim.body.current);
+				free = free_camera::create(&look.free_camera, proving_ground);
 			}
 			else
 			{
