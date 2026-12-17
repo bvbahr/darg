@@ -7,12 +7,12 @@
 module darg::tests::tilt_helper_tests;
 
 import darg::box_car::documents;
-import darg::box_car::harness;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
-import darg::box_car::tilt;
 import darg::physics;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
+import darg::scenario::tilt;
 import darg::sim::maths;
 import std::collections::list;
 import std::math;

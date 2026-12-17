@@ -3,7 +3,7 @@
 
 // What the box car should do, worked out from its spec and never from a first run: a scenario's gate is one of these, so a
 // figure that moves because the spec's inputs moved moves the gate with it, and one that moves alone fails.
-module darg::box_car::theory;
+module darg::scenario::theory;
 
 import darg::box_car::spec;
 import std::math;

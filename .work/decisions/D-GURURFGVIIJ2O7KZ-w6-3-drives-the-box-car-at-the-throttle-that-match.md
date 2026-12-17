@@ -4,8 +4,8 @@ date: 2026-12-17
 read_if:
   - you run W6.3 or compare a throttle across two cars
 refs:
-  - src/box_car/theory.c3#reference_wheel_torque
-  - src/box_car/theory.c3#matching_throttle
+  - src/scenario/theory.c3#reference_wheel_torque
+  - src/scenario/theory.c3#matching_throttle
   - src/sources_tests/bump_tests.c3#crossed_ground_leaves_the_lightest_wheel_some_load
 ---
 

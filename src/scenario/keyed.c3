@@ -4,12 +4,12 @@
 // A drive written as commands held from one time to the next, and a car lifted where it stands: what a scenario that changes
 // its command with the clock, or starts a fall from a pose it has already reached, needs (Goose's scenario.goose, `Key`,
 // `run` and `lift`).
-module darg::box_car::keyed;
+module darg::scenario::keyed;
 
 import darg::box_car::driver;
-import darg::box_car::harness;
 import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::harness;
 import darg::sim::command;
 import darg::sim::maths;
 import std::collections::list;

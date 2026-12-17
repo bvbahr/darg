@@ -19,14 +19,15 @@ module darg::sources_tests::drive_tests;
 
 import darg::box_car::car;
 import darg::box_car::driver;
-import darg::box_car::harness;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::fixture;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
-import darg::sources_tests::box_car_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -50,10 +51,10 @@ fn List{harness::Sample} throttle_run(harness::Scenario* scenario, float seconds
 	return scenario.drive(FULL_THROTTLE, scenario.steps_for(seconds), torque);
 }
 
-// The last state of the full-throttle run of `rig` under `config`.
-fn harness::Sample drive_end(car::Rig* rig, harness::Config config)
+// The last state of the full-throttle run of `fixture` under `config`.
+fn harness::Sample drive_end(fixture::Fixture* fixture, harness::Config config)
 {
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	List{harness::Sample} trace = throttle_run(&scenario, RUN_SECONDS);
 	return trace[trace.len() - 1];
@@ -67,12 +68,12 @@ fn void the_car_accelerates_as_the_torque_says() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		List{harness::Sample} trace = throttle_run(&scenario, RUN_SECONDS);
 		float a = theory::drive_acceleration(spec, driver::STEADY_TORQUE);
@@ -103,11 +104,11 @@ fn void the_car_keeps_straight_at_the_games_step() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Sample last = drive_end(&rig, harness::the_games());
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Sample last = drive_end(&fixture, harness::the_games());
 		measure_drift(&last, "the game's step");
 		harness::within("W2.1 heading drift in degrees, the game's step", math::abs(motion::degrees(motion::heading(&last))), 0.0f, 0.5f);
 		harness::within("W2.1 lateral drift, the game's step", math::abs(last.chassis.p.x), 0.0f, 1.0f);
@@ -118,20 +119,19 @@ fn void the_centred_control_balances_and_is_measured() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::measure("W2.1 the chassis's centre of mass, left of the midline", rig.spec.chassis_centre.x);
-		car::Rig centred = rig;
-		centred.spec = rig.spec.with_chassis_centre_x(0.0f);
-		float[spec::WHEELS] shares = centred.spec.corner_shares();
+		fixture::Fixture fixture = pinned.fixture();
+		harness::measure("W2.1 the chassis's centre of mass, left of the midline", fixture.rig.spec.chassis_centre.x);
+		fixture::Fixture centred = fixture.with_chassis_centre_x(0.0f);
+		// The shares the 4x4's springs carry, not those the spec would give: a car whose springs kept the old shares is off the midline.
 		float balance;
-		foreach (i, wheel : centred.spec.wheels) balance += shares[i] * wheel.hub.x;
+		foreach (corner : fixture::GOLDEN_ORDER) balance += centred.real.corners[corner].share * centred.real.corners[corner].wheel.site.x;
 		harness::within("W2.1 control: the corners' shares balance across on the moved centre, m", balance, -0.001f, 0.001f);
 		harness::Sample last = drive_end(&centred, harness::defaults());
 		measure_drift(&last, "60 Hz, control: centre on the midline");
-		harness::Sample off_centre = drive_end(&rig, harness::the_games());
+		harness::Sample off_centre = drive_end(&fixture, harness::the_games());
 		measure_drift(&off_centre, "the game's step");
 		harness::Sample game_centred = drive_end(&centred, harness::the_games());
 		measure_drift(&game_centred, "the game's step, control: centre on the midline");
@@ -151,25 +151,25 @@ fn void the_wheels_spin_ahead_of_the_road_by_a_bounded_lead() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		float slow = spin_lead(&rig, harness::defaults());
-		float fine = spin_lead(&rig, harness::the_games());
+		fixture::Fixture fixture = pinned.fixture();
+		float slow = spin_lead(&fixture, harness::defaults());
+		float fine = spin_lead(&fixture, harness::the_games());
 		harness::within("W2.1 finding: wheel spin ahead of the road at 60 Hz", slow, 0.0f, 0.15f);
 		harness::within("W2.1 wheel spin ahead of the road at the game's step", fine, 0.0f, 0.03f);
 	};
 }
 
-fn float spin_lead(car::Rig* rig, harness::Config config)
+fn float spin_lead(fixture::Fixture* fixture, harness::Config config)
 {
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	List{harness::Sample} trace = throttle_run(&scenario, SPIN_SECONDS);
 	harness::Sample last = trace[trace.len() - 1];
 	float worst;
-	foreach (state : last.wheels) worst = math::max(worst, math::abs(state.spin_speed * rig.spec.tyre_radius / motion::speed(&last) - 1.0f));
+	foreach (state : last.wheels) worst = math::max(worst, math::abs(state.spin_speed * fixture.rig.spec.tyre_radius / motion::speed(&last) - 1.0f));
 	return worst;
 }
 
@@ -179,11 +179,11 @@ fn void a_wheel_without_fast_rotation_stops_at_the_spin_clamp() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		foreach (&wheel : scenario.car.wheels)
 		{
@@ -192,7 +192,7 @@ fn void a_wheel_without_fast_rotation_stops_at_the_spin_clamp() @test
 			harness::check("W2.2 the negative control takes the permission away", !physics::body_is_fast_rotation_allowed(wheel.body));
 		}
 		List{harness::Sample} trace = throttle_run(&scenario, RUN_SECONDS);
-		float cap = theory::spin_clamp_speed(&rig.spec, 1.0f / (float)scenario.config.world.step_hz);
+		float cap = theory::spin_clamp_speed(&fixture.rig.spec, 1.0f / (float)scenario.config.world.step_hz);
 		harness::Sample last = trace[trace.len() - 1];
 		harness::measure("W2.2 predicted clamp speed without allow_fast_rotation", cap);
 		harness::within("W2.2 speed at the end without allow_fast_rotation", motion::speed(&last), 0.0f, cap * 1.05f);
@@ -207,18 +207,18 @@ fn void the_car_is_limited_by_grip() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		List{harness::Sample} trace = throttle_run(&scenario, TRACTION_SECONDS, TRACTION_TORQUE);
 		harness::Sample last = trace[trace.len() - 1];
-		float mixed = mixed_friction(&rig, &scenario.config);
-		float grip = theory::grip_acceleration(&rig.spec, mixed);
+		float mixed = mixed_friction(&fixture.rig, &scenario.config);
+		float grip = theory::grip_acceleration(&fixture.rig.spec, mixed);
 		float a = (motion::speed(&last) - motion::speed(motion::at_time(&trace, 0.5f))) / (last.time - 0.5f);
-		harness::measure("W2.3 the tyre's friction", rig.tyre_friction);
+		harness::measure("W2.3 the tyre's friction", fixture.rig.tyre_friction);
 		harness::measure("W2.3 the ground's friction", scenario.config.ground_friction);
 		harness::measure("W2.3 the friction the world mixes", mixed);
 		harness::measure("W2.3 predicted grip acceleration", grip);
@@ -236,23 +236,23 @@ fn void the_car_rides_at_road_speed() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::measure("W2.5 finding: drop below the rest height at road speed, 60 Hz", road_drop(&rig, harness::defaults(), "60 Hz"));
-		harness::within("W2.5 drop below the rest height at road speed, the game's step", road_drop(&rig, harness::the_games(), "the game's step"), 0.0f, 0.01f);
+		fixture::Fixture fixture = pinned.fixture();
+		harness::measure("W2.5 finding: drop below the rest height at road speed, 60 Hz", road_drop(&fixture, harness::defaults(), "60 Hz"));
+		harness::within("W2.5 drop below the rest height at road speed, the game's step", road_drop(&fixture, harness::the_games(), "the game's step"), 0.0f, 0.01f);
 	};
 }
 
 // How far the chassis sinks below its height at rest while coasting at road speed. A rolling wheel's last sub-step may read no
 // load while the wheel is grounded (L-7GPZS5R3EZML2HV3): the wheel-steps that do are counted, and never asserted.
-fn float road_drop(car::Rig* rig, harness::Config config, String rate)
+fn float road_drop(fixture::Fixture* fixture, harness::Config config, String rate)
 {
-	harness::Scenario rest = harness::create(rig, config);
+	harness::Scenario rest = harness::create_on(fixture, config);
 	defer rest.destroy();
 	List{harness::Sample} standing = rest.run(rest.steps_for(1.0f));
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	scenario.roll_at(ROAD_SPEED);
 	List{harness::Sample} trace = scenario.run(scenario.steps_for(ROAD_SECONDS));
@@ -284,14 +284,14 @@ fn void the_warm_start_is_measured_with_steering_off() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		float a = theory::drive_acceleration(&rig.spec, driver::STEADY_TORQUE);
+		fixture::Fixture fixture = pinned.fixture();
+		float a = theory::drive_acceleration(&fixture.rig.spec, driver::STEADY_TORQUE);
 		foreach (bool steering : { true, false })
 		{
-			harness::Scenario scenario = harness::create(&rig, harness::defaults());
+			harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 			defer scenario.destroy();
 			if (!steering)
 			{

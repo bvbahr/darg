@@ -89,6 +89,11 @@ struct Rig
 	float steering_lock; // rad: the centre-line wheel's turn at full lock, from which Ackermann gives each steered wheel's
 	Drive drive;
 	float standing_height; // how far the vehicle frame's origin stands above level ground at rest
+	// What the springs were sized in, kept so that a rig whose centre or shares were moved can size them again, and so that a
+	// prediction over the rig reads the ride's own figures.
+	float gravity; // m/s2, down
+	float ride_hertz; // the body's frequency on its springs
+	float ride_damping_ratio;
 }
 
 // Derives the rig of `vehicle`, read from `assembly`, under the vehicle tuning `cited` and the game's tuning `game`, into
@@ -130,6 +135,9 @@ fn Rig? build(assembly::Assembly* assembly, vehicle::Vehicle* vehicle, vehicle_t
 		},
 		.steering_lock = cited.steering_lock,
 		.standing_height = vehicle.standing_height(),
+		.gravity = -game.gravity.y,
+		.ride_hertz = cited.spring_hz,
+		.ride_damping_ratio = cited.damping_ratio,
 	};
 	rig.drive = drive_of(vehicle, name, refusal)!;
 

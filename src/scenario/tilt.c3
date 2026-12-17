@@ -4,10 +4,10 @@
 // What W12 reads from a run on banked ground (Goose's tests/tilt_tests.goose, `bank`): how far the car has leaned from the
 // ground's normal by the end, and how far it moved over the time after it settled. A run that is short or empty has no reading,
 // and says so, so that a gate on it fails by name where a reading of nothing would pass for a car that kept still.
-module darg::box_car::tilt;
+module darg::scenario::tilt;
 
-import darg::box_car::harness;
-import darg::box_car::motion;
+import darg::scenario::harness;
+import darg::scenario::motion;
 import darg::sim::maths;
 import std::collections::list;
 import std::math;

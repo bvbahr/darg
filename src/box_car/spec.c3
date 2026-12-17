@@ -66,6 +66,7 @@ struct Spec
 	float tyre_width;
 	mass::Box[WHEEL_BOXES] wheel_boxes; // the wheel model's collision boxes about its hub, which its inertia is fitted to
 	usz wheel_box_count;
+	float wheel_axle_inertia; // the wheel model's inertia about its axle: the box car's fit, or a rig's own for a spec described from one
 
 	// What the springs and the steering are asked for.
 	float gravity; // m/s2, down
@@ -170,6 +171,7 @@ fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, ve
 	spec.tub_half = own.positive_vector(tub, "tub.", "half")!;
 	spec.tub_position = own.vector(tub, "tub.", "position")!;
 	spec.read_wheel(&own, own.object(box, "", "wheel")!)!;
+	spec.wheel_axle_inertia = (float)spec.wheel_inertia().x;
 	content::Node* travel = own.object(box, "", "travel")!;
 	own.only_keys(travel, "travel.", TRAVEL_KEYS)!;
 	spec.droop = own.positive(travel, "travel.", "droop")!;
@@ -381,6 +383,6 @@ fn mass::Vec3 Spec.wheel_inertia(&self)
 	return mass::assembled(&wheel, &self.wheel_boxes).inertia;
 }
 
-fn float Spec.axle_inertia(&self) => (float)self.wheel_inertia().x;
+fn float Spec.axle_inertia(&self) => self.wheel_axle_inertia;
 
 fn float Spec.diameter_inertia(&self) => (float)self.wheel_inertia().y;

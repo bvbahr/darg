@@ -8,8 +8,8 @@
 // over the time the samples span; and a sample is read by its tick.
 module darg::tests::wheel_shape_helper_tests;
 
-import darg::box_car::harness;
-import darg::box_car::motion;
+import darg::scenario::harness;
+import darg::scenario::motion;
 import std::collections::list;
 import std::math;
 
