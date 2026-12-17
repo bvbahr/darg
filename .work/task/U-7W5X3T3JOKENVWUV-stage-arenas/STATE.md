@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -14,11 +14,11 @@ success_criteria:
 The stage's arenas hold a heavier vehicle or course than today's with a stated margin or a measure
 
 ## Scope
-In: TODO
-Out: TODO
+In: the stage's kept and meshes arenas in src/main.pmr, and tests of their formulas against heavier loads
+Out: src/drive/session.pmr's generation arenas (task world-arenas); the other arenas of main
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+The formulas (kept_bytes, build_bytes) already scale with the vehicle and course; the arenas are sized from them, so the use of 84 and 88 percent is the formulas' slack. A debug build lets an arena grow to 4 times its cap; tests and release fail at it.
 
 ### Origin
 Promoted from backlog: B-B5HVADBJDAYJSOUK Give the stage's arenas headroom or size them by measure
@@ -30,7 +30,7 @@ The stage's kept and meshes arenas are used to 84 and 88 percent of their formul
 - the arenas' sizes come from a measure or carry a stated margin, and a test fails before the cap does
 
 ### Notes
-TODO
+Sized by the formulas plus a stated quarter (stage::room_for), not by a dry-run measure: the exact triangle count of a hull needs the hull built, and a cap costs only address space.
 
 
 ## Next
@@ -39,6 +39,7 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- mise run check ok; mise run test 956 passed, 0 failed; mise run smoke ok (8 GL tests). Exit memory report, real 4x4 on the real course: stage 79 KB cap 84% -> 99 KB cap 67%, meshes 1.9 MB cap 88% -> 2.4 MB cap 70% (both off the report's 80% flag). stage_test.pmr: the real vehicle on the real course, and a made vehicle (120 models, 400 parts) and course (150 elements up to 80-point hulls, 60 markers of 7 colours, 20 hull targets), build in arenas capped at kept_bytes/build_bytes. Mutations: pieces_bytes without its factor 2, and shape_bytes with floats counted once, each fail both tests and the shipped-course one at the arena's cap; dropping ALIGN_MOST from pieces_bytes does not fail (the formula carries more slack than its alignment term)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -47,7 +48,12 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [x] decision: the stage's arenas are capped at room_for(formula), a quarter over each formula, because a cap only reserves address space and tests hold use to the formula in arenas capped at it, so a formula outgrown fails a test while the program still runs; refs: src/stage/stage.pmr#room_for
+- [x] learning: L-U2E4HUR6KOO5TLSK is answered: the 84 and 88 percent were the formulas' own slack, never a risk of a heavier load failing, as the formulas scale with it; what could fail is a formula that undercounts, which the made-load test now holds
+- [x] backlog: the font-sheet arena (sheet, 100% of cap in the exit report, src/main.pmr) is flagged near cap by the same report; it is sized exactly by width times height of the sheet
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 stage-arenas done: room_for margin in main.pmr, stage_test.pmr, evidence and harvest
+- 2026-12-17 phase execute → finalize

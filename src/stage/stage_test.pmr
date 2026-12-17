@@ -1,0 +1,184 @@
+import "std/vecmath"
+import "assets/classic_fixture"
+import "assets/vehicle_load"
+import "content/assembly"
+import "content/course"
+import "content/glb"
+import "content/mass"
+import "render/render"
+
+// A made vehicle's models, each a few primitives of a different size, and the parts that place them: every model
+// twice or more, so what the stage keeps for the parts outgrows what it uploads.
+let MADE_MODELS = 120
+let MADE_PARTS  = 400
+
+// A primitive of `triangles` triangles, which the stage reads for its sizes only.
+fn made_primitive(allocator: *mut mem::Allocator, triangles: int) -> glb::Primitive {
+    return glb::Primitive(
+        positions = Array[f32].with_len(mut allocator, 9 * triangles),
+        normals   = Array[f32].with_len(mut allocator, 9 * triangles),
+        indices   = Array[u32].with_len(mut allocator, 3 * triangles),
+        colour    = vecmath::ONE4,
+        blend     = false,
+    )
+}
+
+// A vehicle much heavier than the classic 4x4's 72 parts: many models of one to three primitives, some of thousands of
+// triangles, placed by more parts than models.
+fn made_vehicle(allocator: *mut mem::Allocator) -> assembly::Assembly {
+    let mut models = Array[assembly::Model].with_cap(mut allocator, MADE_MODELS)
+    for index in 0..MADE_MODELS {
+        let mut primitives = Array[glb::Primitive].with_cap(mut allocator, 1 + (index % 3))
+        for primitive in 0..(1 + (index % 3)) {
+            mut primitives.push(mut allocator, made_primitive(mut allocator, 1 + (((index * 37) + (primitive * 11)) % 40) * 25))
+        }
+        mut models.push(mut allocator, model(mut allocator, "model", primitives))
+    }
+    let mut parts = Array[assembly::Placed].with_cap(mut allocator, MADE_PARTS)
+    for index in 0..MADE_PARTS {
+        mut parts.push(mut allocator, part(index % MADE_MODELS, vecmath::ZERO3, mass::Turn.None))
+    }
+    return assembled(mut allocator, models, parts, Array[assembly::RoadWheel].with_cap(mut allocator, 0))
+}
+
+// The ids of the made course's materials.
+let MADE_MATERIALS: [6]Str = ["a", "b", "c", "d", "e", "f"]
+
+let ORIGIN = course::Origin(file = "made", at = "made")
+
+// A course much heavier than the shipped one, in what the stage's arenas count: many elements, boxes and hulls of up
+// to eighty points, six materials, markers of seven colours, and hulls as targets.
+fn made_course(allocator: *mut mem::Allocator) -> course::Course {
+    let materials = {
+        let mut made = Array[course::Material].with_cap(mut allocator, MADE_MATERIALS.len())
+        for index, id in MADE_MATERIALS {
+            let grey = 0.1 * f32(index + 1)
+            mut made.push(mut allocator, course::Material(
+                id                 = id,
+                origin             = ORIGIN,
+                friction           = 1.0,
+                restitution        = 0.0,
+                rolling_resistance = 0.0,
+                color              = vecmath::Vec3(grey, grey, grey),
+            ))
+        }
+        made
+    }
+    let elements = {
+        let mut made = Array[course::Element].with_cap(mut allocator, 150)
+        for index in 0..150 {
+            let shape = if (index % 3) == 0 {
+                course::Shape.Box(half_extents = vecmath::Vec3(1.0, 0.5, 2.0))
+            } else {
+                course::Shape.Hull(points = prism(mut allocator, 3 + (index % 38)))
+            }
+            mut made.push(mut allocator, course::Element(
+                id           = "element",
+                origin       = ORIGIN,
+                material     = MADE_MATERIALS[index % 6],
+                shape        = shape,
+                position     = vecmath::Vec3(f32(index), 0.0, 0.0),
+                rotation_deg = vecmath::ZERO3,
+            ))
+        }
+        made
+    }
+    let mut markers = Array[course::Marker].with_cap(mut allocator, 60)
+    for index in 0..60 {
+        let shade = 0.1 * f32(1 + (index % 7))
+        mut markers.push(mut allocator, course::Marker(
+            id           = "marker",
+            origin       = ORIGIN,
+            color        = vecmath::Vec3(shade, 0.5, 0.5),
+            half_extents = vecmath::ONE3,
+            position     = vecmath::Vec3(f32(index), 0.0, 5.0),
+            rotation_deg = vecmath::ZERO3,
+        ))
+    }
+    let mut targets = Array[course::Target].with_cap(mut allocator, 20)
+    for index in 0..20 {
+        mut targets.push(mut allocator, course::Target(
+            id        = "target",
+            origin    = ORIGIN,
+            material  = MADE_MATERIALS[index % 6],
+            shape     = course::Shape.Hull(points = prism(mut allocator, 40)),
+            mode      = course::Mode.Loop,
+            collides  = false,
+            waypoints = Array[course::Waypoint].with_cap(mut allocator, 0),
+        ))
+    }
+    return course::Course(
+        name      = "made",
+        envelope  = course::Envelope(min = vecmath::ZERO3, max = vecmath::ONE3),
+        camera    = course::Home(position = vecmath::ZERO3, yaw_deg = 0.0, pitch_deg = 0.0),
+        materials = materials,
+        elements  = elements,
+        markers   = markers,
+        starts    = Array[course::Start].with_cap(mut allocator, 0),
+        targets   = targets,
+    )
+}
+
+// Builds what Stage.build builds, minus the GPU, of `vehicle` and `course` in arenas that fail at the formulas' own
+// bytes, which the program's arenas carry room_for over, and asserts the use stays within them: the stage keeps what
+// kept_bytes counts, and the scratch takes what build_bytes counts.
+#alloc fn builds_within_the_bytes_asked_for(vehicle: *assembly::Assembly, course: *course::Course, label: Str) {
+    let mut kept_arena = #alloc mem::Arena.create(kept_bytes(vehicle, course), name = "stage")
+    let mut mesh_arena = #alloc mem::Arena.create(build_bytes(vehicle, course), name = "meshes")
+    let mut kept       = mut kept_arena.allocator()
+    let mut meshes     = mut mesh_arena.allocator()
+    let own pieces     = Array[own Piece].with_cap(&mut kept, piece_count(vehicle))
+    for model in vehicle.models {
+        for primitive in model.primitives {
+            let _ = render::vertices(&mut meshes, primitive.positions, primitive.normals)
+        }
+    }
+    let painted = CourseVertices.of(&mut meshes, course)
+    let own grounds = Array[own Piece].with_cap(&mut kept, painted.grounds.len())
+    let own targets = Array[own Piece].with_cap(&mut kept, painted.targets.len())
+    let _ = pieces_at(&mut kept, vehicle, NO_WHEELS)
+    let _ = render::DrawList.with_cap(&mut kept, draws_most(vehicle, course))
+    assert(kept_arena.usage().peak <= kept_bytes(vehicle, course), "${label}: the stage keeps ${kept_arena.usage().peak} bytes, kept_bytes counts ${kept_bytes(vehicle, course)}")
+    assert(mesh_arena.usage().peak <= build_bytes(vehicle, course), "${label}: the scratch takes ${mesh_arena.usage().peak} bytes, build_bytes counts ${build_bytes(vehicle, course)}")
+    for piece in consume(own pieces) {
+        render::close(own piece.mesh)
+    }
+    for piece in consume(own grounds) {
+        render::close(own piece.mesh)
+    }
+    for piece in consume(own targets) {
+        render::close(own piece.mesh)
+    }
+}
+
+// The classic 4x4 on the shipped course, the stage's real load, builds in the bytes its formulas ask for: the use
+// of 84 and 88 percent that the exit memory report shows is the formulas' own slack, and the program's arenas carry
+// room_for over it, so they stand at 67 and 70 percent, off the report's flag.
+#alloc fn test_the_real_vehicle_on_the_real_course_builds_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES + course_files::LOAD_BYTES, name = "real")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, vehicle_load::CLASSIC_4X4) orelse err {
+        panic("${err}")
+    }
+    let course = shipped(&mut allocator)
+    #alloc builds_within_the_bytes_asked_for(&loaded.assembled, &course, "the classic 4x4 on the shipped course")
+}
+
+// A vehicle and a course several times the real ones build in the bytes their formulas ask for, so a heavier vehicle
+// or course does not fail where the real ones do not.
+#alloc fn test_a_heavier_vehicle_and_course_build_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "made")
+    let mut allocator = mut arena.allocator()
+    let vehicle = made_vehicle(&mut allocator)
+    let course  = made_course(&mut allocator)
+    #alloc builds_within_the_bytes_asked_for(&vehicle, &course, "the made vehicle and course")
+}
+
+// The program's arenas are a quarter over what the formulas count, and an empty stage asks for nothing more.
+fn test_room_is_a_quarter_over_the_bytes_counted() {
+    assert(room_for(1000) == 1250)
+    assert(room_for(0) == 0)
+}
