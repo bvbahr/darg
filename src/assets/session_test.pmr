@@ -12,10 +12,8 @@ import "loader/course_files"
 import "loader/override_fixture"
 import "loader/tuning_source"
 import "sim/car"
-import "sim/course_build"
 import "sim/course_world"
 import "sim/driven_car"
-import "sim/rig"
 
 // The reload of the content under a drive, on the real course and the 4x4 (drive/session): a reset or a restart reads the
 // documents and the override again, and only a drive that read them whole is let go of the one that was driving. Where
@@ -344,5 +342,5 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), 85.0) orelse err {
         panic("${err}")
     }
-    assert((2 * (course_build::world_bytes(&course) + rig::DERIVE_BYTES)) <= session::WORLD_MOST)
+    assert((2 * session::world_need(&course)) <= session::WORLD_MOST)
 }
