@@ -45,7 +45,7 @@ AUDITED = {
     "std::collections::list": "a growable array in the caller's allocator",
     "std::core::mem": "allocation in the allocators it is given",
     "std::core::string": "formatting into a buffer or the temporary allocator",
-    "std::core::dstring": "a growable string in the allocator it is given or the temporary one (it imports std::io and std::math as std::core::string does, for its formatting, and reads no device, file or clock)",
+    "std::core::dstring": "a growable string in the allocator it is given or the temporary one; it opens no device, file or clock of its own, but DString.read_from_stream reads from whatever InStream it is handed, so the simulation's use is held to appending (it is read through, and no simulation file calls it, nor is one given a stream)",
     "std::sort": "sorting a slice in place; it imports nothing and calls no C",
     "darg::physics": "the Box3D binding, whose foreign declarations are held to the audited list",
 }

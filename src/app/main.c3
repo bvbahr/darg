@@ -23,7 +23,7 @@ import darg::input::inspect_devices;
 import darg::input::script;
 import darg::input::view_mode;
 import darg::loop::carry;
-import darg::loop::stepper;
+import darg::loop::frame_plan;
 import darg::sim::command;
 import darg::sim::content;
 import darg::sim::course;
@@ -268,10 +268,8 @@ fn int play(Options* options, reload::Drive* drive, script::Script* played)
 	// its own length that the wall clock does not touch, and the reset, the reload and the driving devices do nothing. The view's
 	// own controls stay live, as they change nothing simulated.
 	bool scripted = options.script.len > 0;
-	stepper::Stepper stepper = stepper::create(tuning.step_hz);
-	stepper::Paced paced = stepper::paced(tuning.step_hz, scripted ? played.frame_hz : 1);
+	frame_plan::Source source = frame_plan::source(tuning.step_hz, scripted ? played : null);
 	carry::Carry carried;
-	bindings::KeySteer key_steer;
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);
 	free_camera::Camera free = free_camera::create(&look.free_camera, proving_ground);
 	view_mode::Mode mode = view_mode::Mode.DRIVE;
@@ -315,15 +313,22 @@ fn int play(Options* options, reload::Drive* drive, script::Script* played)
 		}
 
 		ulong now = sdl3::getTicksNS();
-		// A scripted frame is its own length, whatever the wall clock says, so that the view's easing repeats with the run.
-		double frame_seconds = scripted ? 1.0 / played.frame_hz : (double)(now - last) / NANOSECONDS;
+		double wall_seconds = (double)(now - last) / NANOSECONDS;
 		last = now;
 
 		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		if (inspected.overlay_pressed()) overlay_shown = !overlay_shown;
-		if (inspected.reload_pressed() && !scripted)
+		// What the devices hold is read in either mode; the plan takes a script's commands in place of all of it.
+		frame_plan::Held held = {
+			.readings = options.demo ? demo_readings(frame, options.frames) : devices.poll(),
+			.handbrake = inspected.handbrake_held(),
+			.reset = inspected.reset_pressed(),
+			.reload = inspected.reload_pressed(),
+			.mode = mode,
+		};
+		if (source.reloads(&held))
 		{
 			bool taken = reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal);
 			// A reload taken prints the new drive's identity with its line; one refused prints only the refusal, and the identity
@@ -339,33 +344,22 @@ fn int play(Options* options, reload::Drive* drive, script::Script* played)
 			{
 				// The drive starts again as a new one: its rate, its launch, the course and the cameras are the new documents'. What
 				// the reload took is not a frame of the drive's time.
-				stepper = stepper::create(tuning.step_hz);
+				source.restart(tuning.step_hz);
 				carried = { };
-				key_steer = { };
 				camera = camera::create(&look.camera, sim.body.current);
 				free = free_camera::create(&look.free_camera, proving_ground);
 			}
-			frame_seconds = 0.0;
+			wall_seconds = 0.0;
 			last = sdl3::getTicksNS();
 		}
-		command::Command command;
-		if (scripted)
-		{
-			command = played.command_at(paced.frame);
-		}
-		else
-		{
-			bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
-			readings.handbrake = readings.handbrake || inspected.handbrake_held();
-			readings.reset = inspected.reset_pressed();
-			command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
-		}
+		frame_plan::Plan plan = source.plan(&held, &tuning.input, sim.speed(), wall_seconds);
+		command::Command command = plan.command;
+		double frame_seconds = plan.frame_seconds;
 		// A press waits here for a step if this frame has none, and reaches exactly one.
 		carried.note(command);
-		int steps = scripted ? paced.advance() : stepper.advance(frame_seconds);
-		for (int i = 0; i < steps; i++) sim.step(carried.for_step(command, i));
+		for (int i = 0; i < plan.steps; i++) sim.step(carried.for_step(command, i));
 
-		float alpha = scripted ? paced.alpha() : stepper.alpha();
+		float alpha = plan.alpha;
 		pose::Transform shown = sim.body.between(alpha);
 		// The follow camera keeps easing behind the 4x4 whichever mode it is in, so that switching back finds it in place.
 		camera.steer(mode.chase_command(chase_bindings::to_command(inspect_devices::chase_readings(&inspected), &look.camera, tuning.input.stick_deadzone, (float)frame_seconds)));
@@ -385,6 +379,13 @@ fn int play(Options* options, reload::Drive* drive, script::Script* played)
 			frame::Vec3 frame_eye = inspecting ? free.position : camera.eye;
 			renderer.draw_from(view_projection, frame_eye, far, look, draws, width, height);
 			overlay::Facts facts = { .command = command, .content = options.content, .tuning_override = options.tuning_override, .reload = reload_said.str_view(), .build = options.build };
+			if (scripted)
+			{
+				facts.script = options.script;
+				facts.script_frame = plan.script_frame;
+				facts.script_segment = played.segment_at(plan.script_frame);
+				facts.script_segments = played.count;
+			}
 			if (overlay_shown) overlay_shown = draw_overlay(&overlay_panel, &overlay_layer, sim, &facts, &look.overlay, width, height);
 			if (last_frame && options.capture)
 			{

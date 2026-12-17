@@ -4,19 +4,16 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 # What a drive was made from has to be said by the one who built it: the game cannot see git, and the simulation must not see
-# anything but its commands. So the identity is asked here, at the moment of the build, and handed over as three options.
-# `dirty` means that a tracked file differs from the commit, or that content/ holds a file git does not track yet, since either
-# changes what the drive reads; the content's tree id is the commit's, so a dirty tree says that it is not the whole story.
+# anything but its commands. So the identity is asked of `build-identity` (which says when the tree is dirty, and is tested) at
+# the moment of the build, and handed over as three options.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 root=$(dirname "$tasks")
 cd "$root"
 
-commit=$(git rev-parse HEAD)
-content_tree=$(git rev-parse HEAD:content)
-tree=clean
-if [[ -n "$(git status --porcelain --untracked-files=no)" || -n "$(git ls-files --others --exclude-standard content)" ]]; then
-	tree=dirty
-fi
+identity=$("$tasks/build-identity")
+commit=$(sed -n 's/^commit //p' <<< "$identity")
+tree=$(sed -n 's/^tree //p' <<< "$identity")
+content_tree=$(sed -n 's/^content-tree //p' <<< "$identity")
 
 # The game reads the vehicle's pinned sources from the cache, and Box3D is the pinned submodule's.
 "$tasks/vehicle-sources"

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Print what a build is made from, as three lines the drive task hands to the game: the commit, whether the tree is clean, and content's git tree id; arguments: an optional checkout (the project's by default)"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# The tree is `dirty` when git sees anything of the checkout that the commit does not hold: a tracked file that differs, a staged
+# change, or a file that is neither tracked nor ignored, wherever it lies. Not only under content/: project.json takes whole
+# directories, so an untracked source anywhere is compiled into the game. An ignored file is not counted, as the build does not
+# read what the checkout ignores. A tuning override outside the checkout makes nothing dirty: the game prints its path and the
+# tuning merged with it, which is what identifies it.
+root=${1:-$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")}
+
+commit=$(git -C "$root" rev-parse HEAD)
+content_tree=$(git -C "$root" rev-parse HEAD:content)
+tree=clean
+if [[ -n "$(git -C "$root" status --porcelain --untracked-files=normal)" ]]; then
+	tree=dirty
+fi
+printf 'commit %s\ntree %s\ncontent-tree %s\n' "$commit" "$tree" "$content_tree"

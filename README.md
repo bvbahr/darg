@@ -29,7 +29,7 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 
 `--tuning-override FILE` lays a partial tuning over `content/tuning.json` (the scripts' `content/scripts/*.tuning.json` are such files); F5 reads it again. `--overlay` starts with the overlay shown.
 
-`--script FILE` plays a driving script (`content/scripts/corner.json` and `jump.json` ship, each with a `.tuning.json` override that starts the car where it belongs: `--script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json`). The script is then the only source of commands: the keys, the gamepad, R and F5 do nothing, and the camera, Tab, F1 and Escape still work. It plays in whole frames of its own `frame_hz`, each segment ending on the frame nearest its time from the start, and runs every step of a frame however many that is. The simulation of a script is the same on every machine; the picture is not promised to be.
+`--script FILE` plays a driving script (`content/scripts/corner.json` and `jump.json` ship, each with a `.tuning.json` override that starts the car where it belongs: `--script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json`). The script is then the only source of commands: the keys, the gamepad, R and F5 do nothing, and the camera, Tab, F1 and Escape still work; the overlay then shows the script's path, its frame and its segment where it showed the last reload. A script's `frame_hz` is an integer, written as one (`60`, not `60.0`). It plays in whole frames of its own `frame_hz`, each segment ending on the frame nearest its time from the start, and runs every step of a frame however many that is. The simulation of a script is the same on every machine; the picture is not promised to be.
 
 ### Options
 
@@ -48,7 +48,7 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 
 The game prints the identity of the drive it runs, to standard error, at its start and after each reload that is taken: the commit, whether the tree was clean, content's git tree id, the override's path (`none` for none), the start the drive stands on, and the tuning in force as JSON (the base with the override laid over it). The overlay shows the commit, the tree's state, the content tree and the start. A reload that is refused prints the refusal alone, and the identity stays what it was. A feel note names the commit and the tree, and the tuning that was in force is in that block.
 
-`mise run drive` is how the first drive is made: it asks git for the commit, whether the tracked files and `content/` differ from it and content's tree id, builds the game, and runs it with those and `--overlay`, so that what the drive was made from is printed. What follows `--` goes to the game:
+`mise run drive` is how the first drive is made: it asks git (`mise-tasks/build-identity`, which has a test) for the commit, whether anything git sees of the checkout differs from it (a tracked edit, or a file that is neither tracked nor ignored, wherever it lies) and content's tree id, builds the game, and runs it with those and `--overlay`, so that what the drive was made from is printed. What follows `--` goes to the game:
 
     mise run drive -- --script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json
 

@@ -328,7 +328,7 @@ def judge(frames):
     scripted_bmp = frames / "scripted.bmp"
     scripted = run(
         frames, "darg", "--content", str(ROOT / "content"), "--script", str(SCRIPT), "--tuning-override", str(SCRIPT_OVERRIDE),
-        "--commit", SMOKE_COMMIT, "--tree", "dirty", "--content-tree", SMOKE_CONTENT_TREE, "--frames", SCRIPTED_FRAMES, "--screenshot", str(scripted_bmp),
+        "--overlay", "--commit", SMOKE_COMMIT, "--tree", "dirty", "--content-tree", SMOKE_CONTENT_TREE, "--frames", SCRIPTED_FRAMES, "--screenshot", str(scripted_bmp),
     )
     check = run(frames, "render-check", "--content", str(ROOT / "content"))
     showroom = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))

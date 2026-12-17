@@ -15,9 +15,10 @@ import std::math;
 
 // The most segments a script holds: enough to script any of the course's runs by hand.
 const usz MAX_SEGMENTS = 64;
-// The fastest frame rate a script runs at, the fastest step rate the simulation accepts (tuning::MAX_STEP_HZ), past which a
-// frame of the script could not hold a step.
-const long MAX_FRAME_HZ = 1000;
+// The highest frame rate a script names: what `Script.frame_hz` holds. Nothing else bounds it, as in Goose (a frame of fewer than
+// one step is a frame that runs none, which `Paced` counts exactly); the length of a script is bounded by its frames being
+// counted in a double, below.
+const long MAX_FRAME_HZ = 2147483647;
 
 const String DOCUMENT = "script";
 const String[] KEYS = { "frame_hz", "segments" };
@@ -60,7 +61,7 @@ fn void? parse(content::Reader* reader, String text, Script* script)
 	content::Node* root = reader.parse(text)!;
 	reader.require_object(root)!;
 	reader.only_keys(root, "", KEYS)!;
-	long frame_hz = reader.whole(root, "", "frame_hz", 1, MAX_FRAME_HZ)!;
+	long frame_hz = whole_token(reader, root, "frame_hz", 1, MAX_FRAME_HZ)!;
 	script.frame_hz = (int)frame_hz;
 	content::Node* segments = reader.array(root, "", "segments", 1, MAX_SEGMENTS)!;
 	double elapsed = 0.0;
@@ -90,12 +91,32 @@ fn void? parse(content::Reader* reader, String text, Script* script)
 	}
 }
 
+// An integer from `low` to `high` that the document writes as one, as Goose reads it: `60.0` and `6e1` are numbers that hold 60,
+// and are refused all the same, since a frame rate written as a fraction or an exponent is not what the author meant.
+fn long? whole_token(content::Reader* reader, content::Node* parent, String key, long low, long high)
+{
+	content::Node* node = reader.member(parent, "", key)!;
+	if (node.kind != content::Kind.NUMBER) return reader.refuse("%s must be an integer", key)~;
+	foreach (i, c : node.text)
+	{
+		if (!(c >= '0' && c <= '9') && !(i == 0 && c == '-' && node.text.len > 1)) return reader.refuse("%s must be an integer written without a fraction or an exponent, got %s", key, node.text)~;
+	}
+	return reader.whole(parent, "", key, low, high);
+}
+
 // The command the script gives in frame `frame`, counted from 0: its segment's, and none once it has run out.
 fn command::Command Script.command_at(&self, long frame)
 {
-	foreach (&segment : self.segments[:self.count])
+	usz at = self.segment_at(frame);
+	return at < self.count ? self.segments[at].command : command::IDLE;
+}
+
+// The index of the segment that holds frame `frame`, or the segment count once the script has run out.
+fn usz Script.segment_at(&self, long frame)
+{
+	foreach (i, &segment : self.segments[:self.count])
 	{
-		if (frame < segment.end_frame) return segment.command;
+		if (frame < segment.end_frame) return (usz)i;
 	}
-	return command::IDLE;
+	return self.count;
 }

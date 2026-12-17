@@ -121,13 +121,37 @@ fn void a_script_refuses_an_unknown_or_repeated_key_and_a_segment_that_is_no_obj
 
 fn void a_script_refuses_a_frame_rate_it_cannot_run_at() @test
 {
-	refused("no frame rate", mutated("\"frame_hz\": 60", "\"frame_hz\": 0"), "frame_hz must be from 1 to 1000");
-	refused("a negative frame rate", mutated("\"frame_hz\": 60", "\"frame_hz\": -60"), "frame_hz must be from 1 to 1000");
-	refused("a frame rate past the step's limit", mutated("\"frame_hz\": 60", "\"frame_hz\": 1001"), "frame_hz must be from 1 to 1000");
+	refused("no frame rate", mutated("\"frame_hz\": 60", "\"frame_hz\": 0"), "frame_hz must be from 1 to 2147483647");
+	refused("a negative frame rate", mutated("\"frame_hz\": 60", "\"frame_hz\": -60"), "frame_hz must be from 1 to 2147483647");
+	refused("a frame rate the script's field cannot hold", mutated("\"frame_hz\": 60", "\"frame_hz\": 2147483648"), "frame_hz must be from 1 to 2147483647");
 	refused("a fractional frame rate", mutated("\"frame_hz\": 60", "\"frame_hz\": 59.5"), "frame_hz must be an integer");
+	// 60.0 and 6e1 hold the number 60, and Goose's reader (json::as_i64) refuses both: so does this one.
+	refused("a frame rate written with a point", mutated("\"frame_hz\": 60", "\"frame_hz\": 60.0"), "frame_hz must be an integer written without a fraction or an exponent, got 60.0");
+	refused("a frame rate written with an exponent", mutated("\"frame_hz\": 60", "\"frame_hz\": 6e1"), "frame_hz must be an integer written without a fraction or an exponent, got 6e1");
+	refused("a frame rate that is no number", mutated("\"frame_hz\": 60", "\"frame_hz\": \"60\""), "frame_hz must be an integer");
 	refused("no frame rate given", mutated("\"frame_hz\": 60, ", ""), "frame_hz is missing");
-	script::Script fastest = loaded(mutated("\"frame_hz\": 60", "\"frame_hz\": 1000"));
-	assert(fastest.frame_hz == 1000, "a frame rate of 1000 is taken");
+	// Goose has no ceiling on the rate, and none is made here: a rate past the step's gives frames that run no step.
+	script::Script fastest = loaded(mutated("\"frame_hz\": 60", "\"frame_hz\": 1000000"));
+	assert(fastest.frame_hz == 1000000, "a frame rate of a million is taken");
+	assert(fastest.segments[0].end_frame == 1000000
+		&& fastest.segments[1].end_frame
+			== 1500000, "at a million frames a second the segments end on 1000000 and 1500000, not %d and %d", fastest.segments[0].end_frame, fastest.segments[1].end_frame);
+	assert(loaded(mutated("\"frame_hz\": 60", "\"frame_hz\": 2147483647")).frame_hz == 2147483647, "the most the field holds is taken");
+}
+
+// A segment that ends exactly between two frames ends on the later one: the nearest frame, and a tie goes up, as Goose's `round`
+// (half away from zero) takes it. At 10 Hz three segments of a quarter second end at 2.5, 5 and 7.5 frames, so on 3, 5 and 8.
+fn void a_segment_ending_halfway_between_two_frames_ends_on_the_later() @test
+{
+	String text = "{\"frame_hz\": 10, \"segments\": ["
+		"{\"seconds\": 0.25, \"throttle\": 0.1, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, "
+		"{\"seconds\": 0.25, \"throttle\": 0.2, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, "
+		"{\"seconds\": 0.25, \"throttle\": 0.3, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}]}";
+	script::Script script = loaded(text);
+	assert(script.segments[0].end_frame == 3 && script.segments[1].end_frame == 5
+		&& script.segments[2].end_frame == 8, "the segments end on frames %d, %d and %d, not 3, 5 and 8", script.segments[0].end_frame, script.segments[1].end_frame, script.segments[2].end_frame);
+	assert(script.command_at(2).throttle == 0.1f && script.command_at(3).throttle == 0.2f, "frame 2 is the first segment's and the tie's frame 3 is the second's");
+	assert(script.segment_at(0) == 0 && script.segment_at(3) == 1 && script.segment_at(5) == 2 && script.segment_at(8) == 3, "the segment of frames 0, 3, 5 and 8 is 0, 1, 2 and 3 (run out)");
 }
 
 fn void segments_that_are_not_an_array_or_are_too_few_or_too_many_are_refused() @test
