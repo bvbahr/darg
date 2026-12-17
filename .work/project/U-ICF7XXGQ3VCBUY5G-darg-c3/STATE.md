@@ -115,3 +115,5 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: precommit passed review round 3 (lows to Harvest), PR 94 in CI; S4 PR 1 opened as #96 and in Astra review
 - 2026-12-17 drive: faster-precommit merged (#94) and closed; S4 PR 1 fixing review round 1; started tasks smoke-exit-code and check-inputs-honest
 - 2026-12-17 drive: S4 PR 1 merged (#96); smoke exit-code merged (#99) and closed; S4 PR 2 coding; check-inputs coding
+- 2026-12-17 drive: S4 PR 2 merged (#100); S4 PRs 8 and 3 started as two lanes; check-inputs (#102) and smoke-owns-its-run (#103) in re-review
+- 2026-12-17 drive: smoke-owns-its-run merged (#103, four Astra rounds) and closed; check-inputs (#102) in round 6
