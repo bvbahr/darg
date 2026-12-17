@@ -38,7 +38,7 @@ Out: the physics import boundary, the world settings and the friction rule (W's 
 - B's step helper gives way to W's constructor and shared game-step entry, and every Box3D call S3 binds joins W's audited list (DESIGN.md, The binding).
 
 ## Next
-PRs 1 to 7 are merged into c3 (PR 7 as #87). PR 8 is coding on c3-s3-pr8: the depth-precision decision, the render checks (grid moire, grid share, a prop at its simulated pose, two line families at a fixed pose) and the owner's pictures. Awaiting the owner (dert sheet /opt/coding/share/darg/drive-calls/c3-s3-prop-spawn.ask.json): whether the stand-in's spawn box is refused where a prop stands.
+PRs 1 to 7 are merged into c3 (PR 7 as #87). PR 8 is coding on c3-s3-pr8: the depth-precision decision, the render checks (grid moire, grid share, a prop at its simulated pose, two line families at a fixed pose) and the owner's pictures.
 
 ## Evidence
 - PR 3, the Box3D calls (criteria 2, 3, 6 and 8 build on them; none is met by this PR alone): every extern DESIGN's binding table gives S3 is bound in src/physics (calls.c3, types.c3, hull.c3, test_only.c3), each struct has its layout test (src/tests/physics_layout_tests.c3) and each call a headless use (src/tests/physics_hull_tests.c3, physics_mesh_tests.c3, physics_query_tests.c3, physics_body_tests.c3, teardown/allocation_tests.c3). `mise run test`: 92 tests and the teardown process's 1 pass; `mise run check` passes with the unbound check untouched.
@@ -102,7 +102,7 @@ PRs 1 to 7 are merged into c3 (PR 7 as #87). PR 8 is coding on c3-s3-pr8: the de
 - [ ] learning: Box3D takes a body's weight from its shape's density and its inertia from the shape, so a prop authored by mass gets the density that mass makes over the hull's volume at density 1 (`b3ComputeHullMass`), and weighs it within 1e-5; the inertia then is the shape's (a 20 kg cube of 0.6 m: 1.2 kg m^2)
 - [ ] learning: a prop set down on level ground is asleep within 3 s, so a reset from sleep needs no staging; Box3D's `b3Body_SetTransform` leaves a sleeper asleep, so the reset wakes the body first and sets its pose and velocities after, and a reset that forgets to wake leaves it asleep at its authored pose
 - [ ] decision: `Sim.reset_props` is a method of the simulation, not a command, and sets each prop's recorded pose at rest at its authored one (the draw of the step after is from there); the props' records live in `Sim.course.props` beside their bodies and authored poses
-- [ ] decision: the stand-in's spawn volume is not checked against props (a prop on a start would be pushed by the stand-in); whether it is refused where a prop stands is the owner's, on the dert sheet c3-s3-prop-spawn, and a refusal rule DESIGN does not give
+- [ ] decision: a prop may overlap a start's spawn box and the vehicle pushes it away; loading does not refuse it (owner ruling, dert sheet c3-s3-prop-spawn, 2026-12-17), so the spawn check stays against course elements only
 - [ ] learning: a ray cast from the top of the world finds the first thing above the ground, so a start's ground is found from just above its written height (an overhead beam is not ground; the envelope query refuses it)
 
 ## Log
@@ -152,3 +152,4 @@ PRs 1 to 7 are merged into c3 (PR 7 as #87). PR 8 is coding on c3-s3-pr8: the de
 - 2026-12-17 PR 7 second review fixes (Astra): the carried steer cleared while inspecting (a departure from Goose, which freezes it), presses counted per key between polls, smoke's grid required in both directions, loose hulls compared triangle for triangle
 - 2026-12-17 PR 7 third review fixes (Astra): smoke asks for lines across the frame, and the key-event step is held in a function the test feeds
 - 2026-12-17 PR 5 review fixes: refusal tests require the file, weights are held against their bounds before narrowing, the reset is tested with a turned cone, shared test helpers moved to sim_scene, the reset diagnostic read before the reset; the spawn-against-props call left to the owner
+- 2026-12-17 owner (sheet c3-s3-prop-spawn, 2026-12-17): a prop overlapping a spawn box is allowed; the vehicle pushes it away
