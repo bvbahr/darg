@@ -44,7 +44,7 @@ const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
-const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp] [--demo]";
+const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
 
 struct Options
 {
@@ -54,6 +54,9 @@ struct Options
 	// Set by --screenshot, whose path is never empty: a requested capture that does not happen fails the run.
 	bool capture;
 	String screenshot;
+	// Set by --bare: where the same frame is saved a second time, drawn from the same camera without the 4x4, so that what the
+	// car alone changes of a frame can be told from the rest of it (mise-tasks/smoke).
+	String bare;
 	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
 	// way to press one here).
 	bool demo;
@@ -91,6 +94,10 @@ fn int main(String[] args)
 			options.screenshot = args[++i];
 			options.capture = true;
 		}
+		else if (args[i] == "--bare" && more)
+		{
+			options.bare = args[++i];
+		}
 		else
 		{
 			io::eprintfn(USAGE);
@@ -101,6 +108,11 @@ fn int main(String[] args)
 	if (options.capture && (options.frames == 0 || options.screenshot.len == 0))
 	{
 		io::eprintfn("--screenshot needs a file and --frames N with N above 0\n%s", USAGE);
+		return 2;
+	}
+	if (options.bare.len > 0 && !options.capture)
+	{
+		io::eprintfn("--bare needs --screenshot\n%s", USAGE);
 		return 2;
 	}
 	tuning::Tuning tuning;
@@ -138,6 +150,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 	SdlWindow* window = context.window;
 
 	renderer::Renderer renderer;
+	defer renderer.free();
 	if (catch err = renderer.init())
 	{
 		io::eprintfn("the renderer could not start: %s", err);
@@ -249,6 +262,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		pose::Transform shown = sim.body.between(alpha);
 		// The follow camera keeps easing behind the 4x4 whichever mode it is in, so that switching back finds it in place.
 		camera.follow(shown, (float)frame_seconds);
+		bool last_frame = options.frames > 0 && frame + 1 >= options.frames;
 		@pool()
 		{
 			pose::Transform[] targets = mem::talloc_array(pose::Transform, sim.course.targets.len());
@@ -260,19 +274,30 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 			bool inspecting = mode == view_mode::Mode.INSPECT;
 			Matrix4f view_projection = inspecting ? free.view_projection(aspect) : camera.view_projection(aspect);
 			float far = inspecting ? free.tuning.far : camera.tuning.far;
-			renderer.draw_from(view_projection, inspecting ? free.position : camera.eye, far, look, draws, width, height);
+			frame::Vec3 frame_eye = inspecting ? free.position : camera.eye;
+			renderer.draw_from(view_projection, frame_eye, far, look, draws, width, height);
+			if (last_frame && options.capture)
+			{
+				if (!renderer::save_bmp(options.screenshot, width, height))
+				{
+					io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
+					return 1;
+				}
+				captured = true;
+				if (options.bare.len > 0)
+				{
+					// The same frame from the same camera and the same course, the 4x4 left out.
+					scene::Draw[] bare = scene_draws(&drawing, mesh_ids, &sim, alpha, mounted, car.driven.loaded.meshes, first_primitive, false);
+					renderer.draw_from(view_projection, frame_eye, far, look, bare, width, height);
+					if (!renderer::save_bmp(options.bare, width, height))
+					{
+						io::eprintfn("saving %s failed: %s", options.bare, (ZString)sdl3::getError());
+						return 1;
+					}
+				}
+			}
 		};
 		frame++;
-		bool last_frame = options.frames > 0 && frame >= options.frames;
-		if (last_frame && options.capture)
-		{
-			if (!renderer::save_bmp(options.screenshot, width, height))
-			{
-				io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
-				return 1;
-			}
-			captured = true;
-		}
 		if (!sdlgl::swapWindow(window))
 		{
 			io::eprintfn("SDL_GL_SwapWindow failed: %s", (ZString)sdl3::getError());
@@ -290,10 +315,20 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 }
 
 // The frame's draws, in the temporary allocator: the course's parts and then the 4x4's, each piece of it at the pose of the
-// body that carries it, `alpha` of the way between the simulation's last two steps.
-fn scene::Draw[] scene_draws(course_drawing::Drawing* drawing, usz[] mesh_ids, sim::Sim* sim, float alpha, car_drawing::Mounted[] mounted, glb::Model[] models, usz[] first_primitive)
+// body that carries it, `alpha` of the way between the simulation's last two steps; the course's alone without the car.
+fn scene::Draw[] scene_draws(
+	course_drawing::Drawing* drawing,
+	usz[] mesh_ids,
+	sim::Sim* sim,
+	float alpha,
+	car_drawing::Mounted[] mounted,
+	glb::Model[] models,
+	usz[] first_primitive,
+	bool with_car = true
+)
 {
 	scene::Draw[] course = drawing.draws(sim, alpha, mesh_ids);
+	if (!with_car) return course;
 	pose::Transform[rig::CORNERS] wheels;
 	foreach (i, &wheel : sim.wheels) wheels[i] = wheel.between(alpha);
 	scene::Draw[] car = car_drawing::draws(mounted, models, first_primitive, sim.body.between(alpha), wheels);

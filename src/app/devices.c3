@@ -23,10 +23,13 @@ struct Devices
 	bool pad_reset; // the pad's reset button went down since that poll
 }
 
-// Notes a gamepad button's press, which like a key's is gone from the state by the next poll if it was let go.
+// Notes a gamepad button's press, which like a key's is gone from the state by the next poll if it was let go. Only the pad
+// the game reads counts: a second pad's button is nothing the car is told of.
 fn void Devices.pad_pressed(&self, SdlGamepadButtonEvent* button)
 {
-	if (button.button == (char)SdlGamepadButton.NORTH) self.pad_reset = true;
+	if (!self.pad) return;
+	uint selected = (uint)sdl3::getGamepadID(self.pad);
+	if (inspect_devices::counts_as_pad_reset(button.button == (char)SdlGamepadButton.NORTH, (uint)button.which, selected)) self.pad_reset = true;
 }
 
 // Notes a key's press, which the keyboard's state does not hold once the key is let go again before the next poll. A

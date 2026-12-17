@@ -107,6 +107,7 @@ fn int main(String[] args)
 		return 1;
 	}
 	renderer::Renderer renderer;
+	defer renderer.free();
 	if (catch err = renderer.init())
 	{
 		io::eprintfn("the renderer could not start: %s", err);

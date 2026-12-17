@@ -43,12 +43,12 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
 SHOTS = OUT / "smoke"
 FRAMES = "240"
-# The middle of the frame, CAR_BLOCK pixels each way from its centre, holds the 4x4 the camera follows. A pixel there differs
-# from the floor when a channel is more than CAR_DIFFERS from the floor's median (8-bit steps); the share that does is read
-# between CAR_SHARE. Measured at 1280x720 with the car, a quarter of the block; with no car, the course's terrain behind and
-# its floor's lines alone, under a twentieth.
+# The middle of the frame, CAR_BLOCK pixels each way from its centre, holds the 4x4 the camera follows. A pixel there is the
+# car's when a channel is more than CAR_DIFFERS (8-bit steps) from the same pixel of the frame drawn without it; the share of
+# the block that is must lie within CAR_SHARE. (Measured at 1280x720: 0.205, the car's two hundred pixels in a thousand; the frame without the car is the game's own, from
+# the same camera, so what contrasts in the course is in both and counts for nothing.)
 CAR_BLOCK = 150
-CAR_DIFFERS = 40
+CAR_DIFFERS = 8
 CAR_SHARE = (0.10, 0.60)
 # What the showroom exits with when its frame does not show the vehicle (EXIT_REFUSED in src/showroom/main.c3).
 SHOWROOM_REFUSED = 3
@@ -285,7 +285,8 @@ def main():
 def judge(frames):
     bmp = frames / "frame.bmp"
     showroom_bmp = frames / "showroom.bmp"
-    game = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
+    bare_bmp = frames / "bare.bmp"
+    game = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp), "--bare", str(bare_bmp))
     check = run(frames, "render-check", "--content", str(ROOT / "content"))
     showroom = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
@@ -317,7 +318,9 @@ def judge(frames):
     Image.open(showroom_bmp).convert("RGB").save(frames / "showroom.png")
     image = Image.open(bmp).convert("RGB")
     image.save(frames / "frame.png")
-    problems = frame_problems(image, json.loads((ROOT / "content" / "look.json").read_text()))
+    bare = Image.open(bare_bmp).convert("RGB")
+    bare.save(frames / "bare.png")
+    problems = frame_problems(image, bare, json.loads((ROOT / "content" / "look.json").read_text()))
     if problems:
         print(f"smoke: the frame is wrong (see {frames / 'frame.png'}):")
         for problem in problems:
@@ -406,9 +409,10 @@ def grid_self_check():
     assert not grid_problems(turned), f"the grid check refuses a grid turned 45 degrees: {grid_problems(turned)}"
 
 
-def frame_problems(image, look):
+def frame_problems(image, bare, look):
     """What the frame lacks of the scene: the sky as authored above the horizon, the course below it with its grid lines
-    (its colours are its materials', which the look does not know), and the 4x4 at the middle (a share of it that differs from the floor)."""
+    (its colours are its materials', which the look does not know), and the 4x4 at the middle: the share of the middle that
+    drawing it changes, against the same frame without it (`bare`)."""
     width, height = image.size
     problems = []
 
@@ -423,14 +427,18 @@ def frame_problems(image, look):
         problems.append("the bottom rows are mostly the sky's colour: no course is drawn there")
     problems.extend(grid_problems(image))
 
-    # The 4x4 is where the follow camera keeps it, at the middle of the frame, on the course's floor. The share of the middle
-    # that differs from the floor's own colour is the car's, and the terrain behind it: a missing car leaves the floor's
-    # lines and the terrain's share alone, and a car that fills the middle is not the one the camera follows.
-    near = [image.getpixel((x, y)) for y in range(height // 2 - CAR_BLOCK, height // 2 + CAR_BLOCK) for x in range(width // 2 - CAR_BLOCK, width // 2 + CAR_BLOCK)]
-    median = [sorted(pixel[c] for pixel in floor)[len(floor) // 2] for c in range(3)]
-    share = sum(max(abs(pixel[c] - median[c]) for c in range(3)) > CAR_DIFFERS for pixel in near) / len(near)
+    # The 4x4 is where the follow camera keeps it, at the middle of the frame. `bare` is the same frame from the same camera
+    # without it (`--bare`), so the pixels that differ between the two are the car's alone, whatever else contrasts in the
+    # middle of the frame: a car that is not drawn changes none, one that fills the middle is not the one the camera follows.
+    if bare.size != image.size:
+        problems.append(f"the frame without the 4x4 is {bare.size[0]}x{bare.size[1]}, not {width}x{height}")
+        return problems
+    box = (width // 2 - CAR_BLOCK, height // 2 - CAR_BLOCK, width // 2 + CAR_BLOCK, height // 2 + CAR_BLOCK)
+    near, apart = image.crop(box), bare.crop(box)
+    pixels = list(zip(near.getdata(), apart.getdata()))
+    share = sum(max(abs(a[c] - b[c]) for c in range(3)) > CAR_DIFFERS for a, b in pixels) / len(pixels)
     if not CAR_SHARE[0] <= share <= CAR_SHARE[1]:
-        problems.append(f"{share:.3f} of the middle of the frame differs from the floor, not between {CAR_SHARE[0]} and {CAR_SHARE[1]}: the 4x4 is not drawn as the follow camera keeps it")
+        problems.append(f"{share:.3f} of the middle of the frame is the 4x4's, by what drawing it changes, not between {CAR_SHARE[0]} and {CAR_SHARE[1]}")
     return problems
 
 

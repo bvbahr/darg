@@ -389,3 +389,85 @@ fn void no_reset_leaves_the_car_driving() @test
 	run(&scene.sim, { .throttle = 1.0f }, 2 * tuning.step_hz);
 	assert(scene.sim.body.current.position.z - start.z > 0.5f, "the car did not drive away");
 }
+
+// The fixture course with its mover sent along the car's own lane, from 40 m behind the start through it and on at 10 m/s: it
+// is on the start (z = -10, as the car's nose is 2 m ahead of it, 12 m behind the mover's nose at 2 s) in the third second.
+fn fixtures::CourseTexts mover_through_the_start()
+{
+	return fixtures::fixture_course_texts().mutated("ground.json", "{ \"position\": [-12.0, 0.52, -10.0], \"speed\": 5.0 }", "{ \"position\": [0.0, 0.52, -40.0], \"speed\": 10.0 }")
+		.mutated("ground.json", "{ \"position\": [-12.0, 0.52, 10.0], \"speed\": 2.0 }", "{ \"position\": [0.0, 0.52, 20.0], \"speed\": 10.0 }");
+}
+
+// A target keeps no timeline across a reset: the course is put back as it was made, so the car returns to a start no target
+// is across. The mover is 3 s along its path from 40 m behind the start, so its box (1 m deep each way) lies on the start
+// (z = -40 + 10 * 3 = -10) at 3 s, which at 240 Hz is step 720; a reset taken there puts the mover back at -40 and the car at
+// the start, clear of it, where a mover that went on would have been inside the car's chassis (z -12.5 to -7.9).
+fn void a_reset_at_the_moment_a_target_crosses_the_start_puts_the_course_back() @test
+{
+	course::Course course;
+	defer course.free();
+	fixtures::read_course(mover_through_the_start(), &course);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &course);
+	defer sim.destroy();
+	pose::Transform placed = sim.body.current;
+	run(&sim, command::IDLE, 3 * tuning.step_hz);
+	float crossing = sim.course.targets[0].pose.current.position.z;
+	assert(math::abs(crossing - -10.0f) < 0.1f, "the mover is at z %g at 3 s, not on the start", crossing);
+	sim.step({ .reset = true });
+	// One step on its path from -40: 10 m/s over 1/240 s is 0.041667 m.
+	float back = sim.course.targets[0].pose.current.position.z;
+	assert(math::abs(back - (-40.0f + 10.0f / 240.0f)) < 0.001f, "the mover is at z %g after the reset, not one step from -40", back);
+	assert(sim.course.targets[0].pose.previous.position.z < -39.99f, "the mover's previous pose was not put back with it");
+	assert(math::abs(sim.elapsed() - 1.0 / 240.0) < 1e-9, "the clock reads %g s after the reset step, not one step", sim.elapsed());
+	assert(distance(
+		sim.body.current.position,
+		placed.position
+	) < RESET_TOLERANCE, "the chassis is %g m from its placement: the mover was in the way", distance(sim.body.current.position, placed.position));
+	assert(linear_speed(sim.car.chassis) < RESET_LINEAR_SPEED, "the chassis was struck at %g m/s", linear_speed(sim.car.chassis));
+}
+
+// Putting the car back leaves no impulse of the drive before it in a joint: the solver starts a step from what a joint last
+// applied (wheel_joint.c), Box3D has no call to clear it, and the spin impulse of a wheel driven at full throttle is read back
+// as the joint's spin torque. It is large when the car is put back (the test proves it was) and none in the joints made anew.
+fn void a_car_put_back_carries_no_joint_impulse_of_the_drive_before() @test
+{
+	tuning::Tuning tuning = fixtures::read_game_tuning();
+	Scene scene;
+	scene.open(&tuning);
+	defer scene.close();
+	run(&scene.sim, { .throttle = 1.0f }, tuning.step_hz);
+	foreach (i, &wheel : scene.sim.car.wheels) assert(math::abs(
+		physics::wheel_joint_get_spin_torque(wheel.joint)
+	) > 10.0f, "wheel %d's joint has no spin torque to clear, so the test proves nothing", i);
+	// What recover does of the joints, outside a step, which would give them a new impulse of their own.
+	scene.sim.recover();
+	foreach (i, &wheel : scene.sim.car.wheels) assert(physics::wheel_joint_get_spin_torque(
+		wheel.joint
+	) == 0.0f, "wheel %d's joint holds %g N m of the drive before", i, physics::wheel_joint_get_spin_torque(wheel.joint));
+}
+
+// A car put back after a hard drive steps within a millimetre of one just made: the contacts it stood in are warm-started
+// too, and leave 0.02 mm at the chassis and 0.3 mm at a wheel after a second (measured), which Box3D's contact tolerances
+// are far over. This is the whole car's closeness; that the joints are clear is the test before it.
+fn void a_car_put_back_steps_as_one_just_made_does() @test
+{
+	course::Course course;
+	defer course.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &course);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim fresh = sim_scene::make(&tuning, &course);
+	defer fresh.destroy();
+	sim::Sim driven = sim_scene::make(&tuning, &course);
+	defer driven.destroy();
+	run(&driven, { .throttle = 1.0f, .steer = 0.7f }, 3 * tuning.step_hz);
+	driven.step({ .reset = true });
+	run(&fresh, command::IDLE, 60);
+	run(&driven, command::IDLE, 59);
+	float apart = distance(fresh.body.current.position, driven.body.current.position);
+	assert(apart < 0.001f, "the chassis is %g m from where a car just made is after the same steps", apart);
+	foreach (i, &wheel : fresh.wheels) assert(distance(
+		wheel.current.position,
+		driven.wheels[i].current.position
+	) < 0.001f, "wheel %d is %g m from one just made", i, distance(wheel.current.position, driven.wheels[i].current.position));
+}

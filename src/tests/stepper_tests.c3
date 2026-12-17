@@ -60,6 +60,29 @@ fn void a_stall_runs_the_budget_and_keeps_the_part_of_a_step() @test
 	assert(stepper.advance(of_steps(0.6, GAME_HZ)) == 1, "the next frame, 0.6 of a step, runs one");
 }
 
+// A stall of exactly 60 steps' time (250 ms at 240 Hz) runs the budget's 32 and drops the 28 beyond it, whole, so nothing is
+// left and a following frame of a millisecond (0.24 of a step) runs none. Taking a step off 60 times in floating point left
+// nearly a whole step of rounding behind, which the millisecond frame then ran.
+fn void a_stall_of_whole_steps_leaves_no_step_behind() @test
+{
+	stepper::Stepper stepper = stepper::create(GAME_HZ);
+	assert(stepper.advance(0.25) == 32, "a stall of 60 steps runs the budget of 32");
+	assert(stepper.alpha() < 0.0001f, "the stall leaves an alpha of %g, not none", stepper.alpha());
+	assert(stepper.advance(0.001) == 0, "the next 1 ms frame, 0.24 of a step, runs none");
+	assert(math::abs(stepper.alpha() - 0.24f) < TOLERANCE, "and leaves 0.24 of a step, not %g", stepper.alpha());
+}
+
+// A frame of exactly the design's tenth of a second runs its 24 steps and leaves none; half a step more leaves the half.
+fn void a_frame_of_exactly_24_steps_runs_24_and_one_of_24_and_a_half_leaves_the_half() @test
+{
+	stepper::Stepper exact = stepper::create(GAME_HZ);
+	assert(exact.advance(0.1) == 24, "a tenth of a second at 240 Hz runs 24 steps");
+	assert(exact.alpha() < 0.0001f, "and leaves no part of a step, not %g", exact.alpha());
+	stepper::Stepper half = stepper::create(GAME_HZ);
+	assert(half.advance(0.1 + 0.5 / GAME_HZ) == 24, "24 and a half steps' time runs 24");
+	assert(math::abs(half.alpha() - 0.5f) < TOLERANCE, "and leaves the half, not %g", half.alpha());
+}
+
 fn void every_rate_advances_under_a_stall() @test
 {
 	// At 1 Hz the budget holds no whole step, and a stall runs one; a half second frame runs none, and the next one.

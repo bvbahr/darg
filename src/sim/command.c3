@@ -10,8 +10,8 @@ import std::math;
 
 // The pedals and the handbrake run from 0 to 1 and steer from -1 to 1 towards the vehicle's right, as frame.c3 defines
 // it. The handbrake is a lever and not a pedal: 0 is released, 1 fully pulled, and a command that leaves it out
-// leaves it released. `reset` is a press and not a state: it asks the simulation to put the car back at its start, at
-// rest, on the step that takes it, and a command that leaves it out asks for nothing.
+// leaves it released. `reset` is a press and not a state: it asks the simulation to put the course back as it started and
+// the car at its start, at rest, on the step that takes it, and a command that leaves it out asks for nothing.
 struct Command
 {
 	float throttle;

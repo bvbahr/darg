@@ -139,25 +139,80 @@ fn void a_beam_overhead_does_not_refuse_a_clear_start() @test
 	refuses("the same beam at a metre", low, "start", "course: ground.json: starts[0] \"start\": the vehicle envelope overlaps element \"beam\"");
 }
 
-// A kerb 3 cm high under the front left tyre, which the vehicle envelope (it starts 5 cm above the ground) does not reach:
-// the tyre is refused for it. The tyre stands on the ground at its start, its hub 0.375 m up (0.368 m of the site and the
-// export's 7 mm) and its radius 0.375 m less the 1 cm the check allows a tyre to touch, so the sphere's foot is 1 cm up:
-// a kerb 3 cm high is in it, and one under 1 cm high (9 mm here) is not. The kerb lies under the site, 1.34 m ahead of
-// the start and 0.743 m to its left.
+// A kerb under the front left tyre, which the vehicle envelope (it starts 5 cm above the ground) does not reach. The tyre
+// stands on the ground at its start, its hub 0.375 m up (0.368 m of the site and the export's 7 mm), and the check reaches
+// 2.5 mm inside its radius: a start's ground may be 2 mm off, so a tyre may be in it by that much, and Box3D's query counts
+// a shape within its 0.5 mm overlap slop as overlapping, which the 0.5 mm over makes up for. So a tyre in by up to the
+// ground's 2 mm is clear and one in by more is not: a kerb 3 cm high is refused, so is one 4 mm high, and one 1 mm high is
+// not. The kerb lies under the site, 1.34 m ahead of the start and 0.743 m to its left, and is buried to the top given
+// (its box is 0.3 m, the smallest an element may be).
+fn String kerb_to(
+	float top
+) => string::tformat(
+	"\"elements\": [\n    { \"id\": \"kerb\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [0.2, 0.15, 0.2] }, \"position\": [0.743, %g, -8.66] },",
+	top - 0.15f
+);
+
+const String KERB_REFUSED = "course: ground.json: starts[0] \"start\": the front left wheel of the 4x4, where it spawns, overlaps \"kerb\"";
+
 fn void a_kerb_under_a_tyre_the_envelope_misses_is_refused() @test
 {
-	String kerb = "\"elements\": [\n    { \"id\": \"kerb\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [0.2, 0.15, 0.2] }, \"position\": [0.743, -0.12, -8.66] },";
-	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb);
-	refuses("a kerb under a tyre", texts, "start", "course: ground.json: starts[0] \"start\": the front left wheel of the 4x4, where it spawns, overlaps \"kerb\"");
-	String low = kerb.replace(tmem, "\"position\": [0.743, -0.12", "\"position\": [0.743, -0.141");
-	assert(low != kerb, "the kerb was lowered");
-	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", low);
+	refuses("a kerb 3 cm under a tyre", fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.03f)), "start", KERB_REFUSED);
+	refuses("a kerb 4 mm under a tyre", fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.004f)), "start", KERB_REFUSED);
 	course::Course loaded;
 	defer loaded.free();
-	fixtures::read_course(clear, &loaded);
+	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.001f)), &loaded);
 	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
 	sim::Sim sim = sim_scene::make(&tuning, &loaded);
 	sim.destroy();
+}
+
+// A tyre of five sides has its corners on the radius at 0, 72, 144, 216 and 288 degrees, so its lowest is a flat between the
+// corners at 144 and 216: 0.375 cos 144 degrees = 0.303 m below the hub, 7.2 cm above the ground the hub stands 0.375 m
+// over. A kerb 4 cm high is under it and the prism does not touch it, though a sphere of the tyre's radius would be in it.
+fn void a_prism_tyre_is_no_sphere_to_the_spawn_check() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.04f)), &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	tuning.vehicle.tyre_sides = 5;
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+	tuning.vehicle.tyre_sides = 0;
+	String message = sim_scene::refusal_of(&tuning, &loaded);
+	assert(message.contains(KERB_REFUSED), "a sphere of the tyre's radius is refused for the 4 cm kerb, not '%s'", message);
+}
+
+// A tyre of twelve sides has a corner at 180 degrees, straight down, so it rests on the ground as the sphere does and a kerb
+// is refused by the same measure: 4 mm is in it and 1 mm is not.
+fn void a_prism_tyre_standing_on_a_corner_is_refused_by_the_same_touch() @test
+{
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	tuning.vehicle.tyre_sides = 12;
+	refuses_with("a kerb 4 mm under a corner", tuning, fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.004f)), KERB_REFUSED);
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.001f)), &loaded);
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+}
+
+fn void refuses_with(String name, tuning::Tuning tuning, fixtures::CourseTexts texts, String mentions)
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(texts, &loaded);
+	String message = sim_scene::refusal_of(&tuning, &loaded);
+	assert(message.contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, message, mentions);
+}
+
+// A prop authored inside the car is an overlap as much as an element is: the car would be flung from it on the first step.
+fn void a_prop_inside_the_car_is_refused() @test
+{
+	String crate = "\"props\": [\n    { \"id\": \"inside\", \"material\": \"dirt\", \"mass\": 20.0, \"shape\": { \"kind\": \"box\", \"half_extents\": [0.3, 0.3, 0.3] }, \"position\": [0.0, 0.8, -10.0] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"props\": [", crate);
+	refuses("a crate in the cabin", texts, "start", "course: ground.json: starts[0] \"start\": the chassis of the 4x4, where it spawns, overlaps \"inside\"");
 }
 
 // A start the tuning does not name is refused by the tuning's key, before anything is built.

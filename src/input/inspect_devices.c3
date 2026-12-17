@@ -96,6 +96,11 @@ fn bool State.pressed(&self, Key key) => self.presses(key) > 0;
 // Whether the car is to be put back at the start: R went down, or the pad's top face button did, since the last frame.
 fn bool State.reset_pressed(&self) => self.pressed(R) || self.pad_reset;
 
+// Whether a pad's button going down is the reset the game reads: the top face button (`north`) of the pad the game reads
+// (`selected`, which no pad has the id 0 of), and not of another pad that is plugged in, whose axes and held buttons are
+// not read either. `from` is the id of the pad the event came from.
+fn bool counts_as_pad_reset(bool north, uint from, uint selected) => north && selected != 0 && from == selected;
+
 // The driving handbrake is held: Space, which the free camera rises with, or the pad's bottom face button.
 fn bool State.handbrake_held(&self) => self.keys.held(SPACE) || self.pad_handbrake;
 

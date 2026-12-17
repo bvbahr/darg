@@ -38,9 +38,12 @@ import darg::sim::wheel;
 import darg::sim::world;
 import std::math;
 
-// How far inside the tyre's radius the spawn check reaches: a tyre standing on the ground at its start touches it, and
-// that is no overlap.
-const float TYRE_TOUCH = 0.01f;
+// How far inside the tyre the spawn check reaches, all round: a tyre standing on the ground at its start touches it, and that
+// is no overlap. A start's ground may be up to `START_GROUND_TOLERANCE` off the start's height and the tyre rests on it
+// where the standing height puts it, so the tyre may be that far in; and Box3D itself reports shapes as touching up to its
+// overlap slop (0.1 of the 5 mm linear slop, B3_OVERLAP_SLOP), which a query of a tyre that touches must not count. A
+// kerb under the tyre by more than their sum is a real overlap.
+const float TYRE_TOUCH = course_world::START_GROUND_TOLERANCE + 0.0005f;
 
 // What the 4x4 is built from, read by the caller from the sources and the content: the assembly of the vehicle the
 // tuning names, its typed vehicle, and the vehicle tuning. All three are borrowed, and are not kept.
@@ -138,7 +141,7 @@ fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, 
 	proxy.points = &corners;
 	pose::Transform home = self.home;
 	physics::Vec3 centre = solid::vec_to_box3d(home.position);
-	QueryFilter sees = solid::seeing(solid::ELEMENT | solid::TARGET);
+	QueryFilter sees = solid::seeing(solid::ELEMENT | solid::TARGET | solid::PROP);
 	@pool()
 	{
 		foreach (box : chassis::boxes(source))
@@ -158,8 +161,23 @@ fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, 
 		foreach (c, &corner : rig.corners)
 		{
 			wheel::Def* def = &corner.wheel;
+			// The tyre as the car builds it, shrunk by the touch: a sphere is a point with a radius, a prism its own corners
+			// drawn in. The prism's corners are on its radius, so its flats are drawn in by less than the touch.
 			physics::Vec3 hub = solid::vec_to_box3d(home.rotation.rotate_vec3(def.site));
+			physics::Vec3[wheel::MAX_PRISM_POINTS] prism;
 			ShapeProxy tyre = { .points = &hub, .count = 1, .radius = def.tyre.radius - TYRE_TOUCH };
+			if (def.tyre.sides != 0)
+			{
+				tyre.count = wheel::prism_points(&def.tyre, TYRE_TOUCH, &prism);
+				tyre.points = &prism;
+				tyre.radius = 0.0f;
+				foreach (&point : prism[:tyre.count])
+				{
+					// The body's frame is the car's, turned to the heading, and the hub is where its site is.
+					frame::Vec3 local = def.site + (frame::Vec3) { point.x, point.y, point.z };
+					*point = solid::vec_to_box3d(home.rotation.rotate_vec3(local));
+				}
+			}
 			ShapeId hit = self.first_hit(centre, &tyre, sees);
 			if (hit.index1 != 0) return self.overlaps(course, start, string::tformat("the %s wheel", rig::CORNER_NAMES[c]), hit, refusal);
 		}
@@ -195,7 +213,7 @@ fn void Sim.destroy(&self)
 fn double Sim.step_seconds(&self) => 1.0 / self.tuning.step_hz;
 
 // Advances the world by one fixed step under `command`. A pedal, the lever or the steer beyond its range is its limit. A
-// reset in the command puts the car back where the start did, at rest, and the props with it, before the step is taken.
+// reset in the command puts the course back as it started and the car at its start at rest (recover), before the step is taken.
 // The car takes the command as controls, a brake from rest driving backwards (controls.c3). A target is set to the pose its
 // path gives for the step about to be taken, so it ends the step there; each moving body's pose is then read from the world.
 fn void Sim.step(&self, command::Command command)
@@ -223,15 +241,33 @@ fn void Sim.step(&self, command::Command command)
 	self.tick++;
 }
 
-// Puts the car back at its start, at rest, and every prop at its authored pose, each body's previous pose where it now is so
-// that nothing is drawn sliding from the old place. The rest of the world carries on. It is not a command's to call: the
-// command's reset does (D-YSJDWFH3TAOY6YOA).
+// Puts the course back as it was when the simulation was made, and the car at its start in it, at rest: every target at the
+// first pose of its path and the clock at zero, every prop at its authored pose, each body's previous pose where it now is so
+// that nothing is drawn sliding from the old place. The spawn was checked clear of the course as it was made (spawn_is_clear),
+// so putting back the whole of it is what makes the car's return clear too: a target that kept its timeline could be across
+// the start when the car came back. It is not a command's to call: the command's reset does (D-YSJDWFH3TAOY6YOA).
 fn void Sim.recover(&self)
 {
+	self.tick = 0;
+	self.reset_targets();
+	self.reset_props();
 	physics::Transform placed = solid::to_box3d(self.home);
 	self.car.place(self.home.position, placed.q);
-	self.reset_props();
 	self.set_poses();
+}
+
+// Every target at the first pose of its path, still, as it is made, and its previous pose there too.
+fn void Sim.reset_targets(&self)
+{
+	foreach (&t : self.course.targets)
+	{
+		pose::Transform first = target::pose_at(&t.path, 0, self.tuning.step_hz);
+		physics::Transform placed = solid::to_box3d(first);
+		physics::body_set_transform(t.solid.body, placed.p, placed.q);
+		physics::body_set_linear_velocity(t.solid.body, { 0.0f, 0.0f, 0.0f });
+		physics::body_set_angular_velocity(t.solid.body, { 0.0f, 0.0f, 0.0f });
+		t.pose = pose::at_rest(first);
+	}
 }
 
 // Every body of the car at rest in the pose it has now: the pose a step has yet to move from.

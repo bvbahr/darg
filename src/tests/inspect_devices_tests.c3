@@ -140,6 +140,15 @@ fn void a_reset_is_the_press_of_r_or_the_pads_top_button() @test
 	assert(pad.reset_pressed(), "the pad's top face button resets");
 }
 
+// The top face button of a second pad is not the reset: the game reads one pad, and only that one's button is the press.
+fn void only_the_selected_pads_top_button_is_the_reset() @test
+{
+	assert(inspect_devices::counts_as_pad_reset(true, 7, 7), "the selected pad's top button resets");
+	assert(!inspect_devices::counts_as_pad_reset(true, 9, 7), "another pad's top button does not");
+	assert(!inspect_devices::counts_as_pad_reset(false, 7, 7), "the selected pad's other buttons do not");
+	assert(!inspect_devices::counts_as_pad_reset(true, 0, 0), "with no pad selected nothing does");
+}
+
 // Space and the pad's bottom face button hold the handbrake while they are held, and a press that is let go is not held.
 fn void the_handbrake_is_held_by_space_or_the_pads_bottom_button() @test
 {

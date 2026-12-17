@@ -26,6 +26,7 @@ import darg::sim::wheel;
 struct Car
 {
 	rig::Rig rig;
+	WorldId world;
 	BodyId chassis;
 	wheel::Wheel[rig::CORNERS] wheels;
 	int gear; // the drivetrain's: an index into the rig's forward ratios, or drivetrain::REVERSE
@@ -54,7 +55,7 @@ fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[
 	// centre, so the body must turn about it.
 	mass::Properties held = { .mass = rig.chassis.mass, .centre = (mass::Vec3)rig.chassis.centre, .inertia = (mass::Vec3)rig.chassis.inertia };
 	physics::body_set_mass_data(body, chassis::mass_data(held));
-	Car car = { .rig = *rig, .chassis = body };
+	Car car = { .rig = *rig, .world = world, .chassis = body };
 	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, body, &rig.corners[corner].wheel, origin, orientation, hang, category);
 	return car;
 }
@@ -78,7 +79,7 @@ fn float Car.speed(&self) => maths::dot(maths::vector(physics::body_get_linear_v
 // Puts the car with the vehicle's origin at `origin`, turned by `orientation`, going `speed` m/s along its nose, as if rolling
 // on its tyres (`speed` 0 is at rest): the chassis and every wheel moved, each hub at its site, every body given the speed,
 // each wheel spinning at speed over its radius about its axle (the wheel body's x, which positive speed turns forward),
-// and nothing turning but them, and the gearbox back in first. A level ground's origin is the rig's `standing_height` above it.
+// and nothing turning but them, the joints made new (Wheel.rejoin), and the gearbox back in first. A level ground's origin is the rig's `standing_height` above it.
 fn void Car.place(&self, float[<3>] origin, Quat orientation, float speed = 0.0f)
 {
 	self.gear = 0;
@@ -92,6 +93,8 @@ fn void Car.place(&self, float[<3>] origin, Quat orientation, float speed = 0.0f
 		physics::body_set_transform(wheel.body, maths::plain(def.hub(origin, orientation, 0.0f)), orientation);
 		physics::body_set_linear_velocity(wheel.body, maths::plain(going));
 		physics::body_set_angular_velocity(wheel.body, maths::plain(maths::rotate(orientation, wheel::AXLE) * (speed / def.tyre.radius)));
+		// The joint is made new, so no impulse of the drive before is left in it to start the next step from.
+		wheel.rejoin(self.world, def);
 	}
 	physics::body_set_awake(self.chassis, true);
 }

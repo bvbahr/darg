@@ -15,6 +15,7 @@ const int SIXTIETHS = 60;
 
 struct Stepper
 {
+	int step_hz;
 	double step_seconds;
 	double pending;
 	// The most steps one frame runs: the whole steps the catch-up time holds, never fewer than one so that every step rate
@@ -22,7 +23,7 @@ struct Stepper
 	int budget;
 }
 
-fn Stepper create(int step_hz) => { .step_seconds = 1.0 / step_hz, .pending = 0.0, .budget = max_steps(step_hz) };
+fn Stepper create(int step_hz) => { .step_hz = step_hz, .step_seconds = 1.0 / step_hz, .pending = 0.0, .budget = max_steps(step_hz) };
 
 // The whole steps of `CATCH_UP_SIXTIETHS` sixtieths of a second at `step_hz`, and at least one.
 fn int max_steps(int step_hz)
@@ -33,17 +34,15 @@ fn int max_steps(int step_hz)
 
 // Takes a frame's duration and returns how many steps to run for it. What a frame needs beyond the budget is dropped, but
 // not the part of a step that is left over: that is carried, as it is when the budget is not reached, so that a stall
-// leaves the interpolation where the clock stands.
+// leaves the interpolation where the clock stands. The whole steps due are counted in one product with the rate, and taken
+// off by one product: a step taken off over and over would leave rounding behind it that grows with their number, nearly
+// a whole step after a long stall, which the next frame would run.
 fn int Stepper.advance(&self, double frame_seconds)
 {
 	self.pending += frame_seconds;
-	int steps = 0;
-	while (self.pending >= self.step_seconds && steps < self.budget)
-	{
-		self.pending -= self.step_seconds;
-		steps++;
-	}
-	if (self.pending >= self.step_seconds) self.pending -= math::floor(self.pending / self.step_seconds) * self.step_seconds;
+	double due = math::floor(self.pending * self.step_hz);
+	int steps = due < (double)self.budget ? (int)due : self.budget;
+	self.pending = math::max(0.0, self.pending - due * self.step_seconds);
 	return steps;
 }
 
