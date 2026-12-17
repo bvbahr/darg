@@ -8,10 +8,10 @@ module darg::box_car::keyed;
 
 import darg::box_car::driver;
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::physics;
 import darg::sim::command;
+import darg::sim::maths;
 import std::collections::list;
 
 // The command asked from `at` seconds until the next key.

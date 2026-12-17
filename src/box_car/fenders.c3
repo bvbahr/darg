@@ -7,10 +7,10 @@
 // contact comes of it, which is what proves the joint's wheel-and-chassis filter has work to do (D-L4XFPUD4MV7OZTA5).
 module darg::box_car::fenders;
 
-import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::physics;
 import darg::sim::content;
+import darg::sim::maths;
 import std::math;
 
 const String[] KEYS = { "source", "half", "x", "height" };

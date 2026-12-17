@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The 4x4 as bodies of Box3D's: one chassis, a body with the assembly's chassis boxes and its golden mass, centre and inertia
+// set last so that nothing recomputes them (L-6JJLEMEGT4QHZDLX), and four wheels on their joints through the wheel seam
+// (wheel.c3), every figure of them the rig's (rig.c3). The car builds, places and reads; what drives it is not here.
+//
+// Two offsets are kept apart. The frame is placed at the typed vehicle's standing height, which lifts the export's assembled
+// pose by the 7 mm its wheel centres sit below their rolling radius (L-H2CW5SSIRP6KKUPV): that is the export's geometry. And
+// each joint is anchored for its spring's static sag, the spring sized to its corner's share, so that the hub settles at its
+// site: that is the suspension's.
+module darg::sim::car;
+
+import darg::physics;
+import darg::sim::assembly;
+import darg::sim::chassis;
+import darg::sim::maths;
+import darg::sim::rig;
+import darg::sim::wheel;
+
+struct Car
+{
+	rig::Rig rig;
+	BodyId chassis;
+	wheel::Wheel[rig::CORNERS] wheels;
+}
+
+// Builds the car of `rig` into `world`, its chassis's boxes from `assembly`, with the vehicle's origin at `origin` turned by
+// `orientation` and every wheel hanging `hang` metres below where its spring stands it (0 puts each hub at its site). The
+// fault CHASSIS_REFUSED, with nothing left in the world, where Box3D makes no shape for a box: the world is locked or holds
+// its most shapes.
+fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[<3>] origin, Quat orientation = maths::NO_TURN, float hang = 0.0f)
+{
+	BodyDef body_def = physics::default_body_def();
+	body_def.body_type = BodyType.DYNAMIC;
+	body_def.position = maths::plain(origin);
+	body_def.rotation = orientation;
+	BodyId body = physics::create_body(world, &body_def);
+	ShapeDef shape_def = physics::default_shape_def();
+	shape_def.base_material.friction = rig.chassis.friction;
+	if (catch chassis::attach(body, assembly, &shape_def))
+	{
+		physics::destroy_body(body);
+		return CHASSIS_REFUSED~;
+	}
+	Car car = { .rig = *rig, .chassis = body };
+	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, body, &rig.corners[corner].wheel, origin, orientation, hang);
+	return car;
+}
+
+faultdef CHASSIS_REFUSED;
+
+// Puts the car at rest with the vehicle's origin at `origin`, turned by `orientation`: the chassis and every wheel moved, each
+// hub at its site, and every velocity cleared, the wheels' spin with them. A level ground's origin is the rig's
+// `standing_height` above it.
+fn void Car.place(&self, float[<3>] origin, Quat orientation)
+{
+	physics::body_set_transform(self.chassis, maths::plain(origin), orientation);
+	physics::body_set_linear_velocity(self.chassis, { });
+	physics::body_set_angular_velocity(self.chassis, { });
+	foreach (corner, &wheel : self.wheels)
+	{
+		physics::body_set_transform(wheel.body, maths::plain(self.rig.corners[corner].wheel.hub(origin, orientation, 0.0f)), orientation);
+		physics::body_set_linear_velocity(wheel.body, { });
+		physics::body_set_angular_velocity(wheel.body, { });
+	}
+	physics::body_set_awake(self.chassis, true);
+}
+
+// Each wheel as the solver last left it. `sub_step` is the length in seconds of one of the step's sub-steps (Wheel.read).
+fn wheel::State[rig::CORNERS] Car.read(&self, float sub_step)
+{
+	wheel::State[rig::CORNERS] states;
+	foreach (corner, &wheel : self.wheels) states[corner] = wheel.read(sub_step);
+	return states;
+}
+
+// The whole car's mass: the chassis's and the four wheels'.
+fn float Car.mass(&self)
+{
+	float mass = physics::body_get_mass(self.chassis);
+	foreach (&wheel : self.wheels) mass += physics::body_get_mass(wheel.body);
+	return mass;
+}
