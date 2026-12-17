@@ -7,9 +7,11 @@
 namespace readout;
 
 import car;
+import command;
 import gearbox;
 import math;
 import sim;
+import tuning;
 
 let KMH_PER_MS: f32 = 3.6;
 
@@ -39,4 +41,27 @@ fn gear_line(car: car::Car) -> u8[] {
     let gear:     u8[>..] = if car::gear(car) == gearbox::REVERSE { "R" } else { str(car::gear(car) + 1) };
     let shifting: u8[>..] = if car::shift_left(car) > 0.0 { str("   shifting ", fixed(car::shift_left(car) * 1000.0, 0), " ms") } else { "" };
     return str("gear ", gear, "   ", fixed(car.box.revs, 0), " rpm", shifting);
+}
+
+// The steer the last step ran under: the command's, which is the steering aid's where the aid is on.
+fn steer_line(cmd: command::Command) -> u8[] {
+    return str("steer ", fixed(cmd.steer, 2), " (right positive)");
+}
+
+// Which steering aid is on, and what it works to.
+fn aid_line(input: tuning::Input) -> u8[] {
+    let setting: u8[>..] = if input.steering_aid == tuning::SteeringAid.Off { "off" }
+                           else if input.steering_aid == tuning::SteeringAid.Keys { "keys" } else { "keys and stick" };
+    guard input.steering_aid != tuning::SteeringAid.Off else { return str("steering aid ", setting); }
+    return str("steering aid ", setting, ": ", fixed(input.aid_window, 1), " deg window, over ", fixed(input.aid_speed, 1), " m/s");
+}
+
+// Whether the speed at which a held key reaches half the lock is worth showing: only while the aid is off, as with the
+// aid on a key steers to the window and not by the speed's share of the lock.
+fn shows_half_lock(input: tuning::Input) -> bool {
+    return input.steering_aid == tuning::SteeringAid.Off;
+}
+
+fn half_lock_line(input: tuning::Input) -> u8[] {
+    return str("key half lock at ", fixed(input.half_lock_speed, 1), " m/s");
 }

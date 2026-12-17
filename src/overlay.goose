@@ -22,7 +22,7 @@ let ROW_HEIGHT:  f32 = 16.0;
 let FILES_ROWS:  f32 = 2.0;
 let RELOAD_ROWS: f32 = 4.0;
 let WIDTH = 360;
-let HEIGHT = 532;
+let HEIGHT = 548;
 let MARGIN = 10;
 
 struct Overlay { ui: ui::Context, shown: bool }
@@ -52,7 +52,7 @@ fn draw(o: Overlay, s: sim::Sim&, cmd: command::Command, paused: bool, files: co
         line(c, readout::gear_line(car));
         if paused { line(c, "PAUSED (unfocused)"); }
         line(c, str("throttle ", readout::fixed(cmd.throttle, 2), "  brake ", readout::fixed(cmd.brake, 2), "  handbrake ", readout::fixed(cmd.handbrake, 2)));
-        line(c, str("steer ", readout::fixed(cmd.steer, 2), " (right positive)"));
+        line(c, readout::steer_line(cmd));
         line(c, "");
         line(c, "wheel        contact   travel from rest");
         let states = car::read(car, 1.0 / (s.tuning.step_hz * sim::SUB_STEPS));
@@ -70,7 +70,8 @@ fn draw(o: Overlay, s: sim::Sim&, cmd: command::Command, paused: bool, files: co
         line(c, str("step ", t.step_hz, " Hz x ", sim::SUB_STEPS, " sub-steps, tyre ", tyre));
         line(c, str("steering ", readout::fixed(t.vehicle.steering.hertz, 1), " Hz, ", readout::fixed(t.vehicle.steering.max_torque, 0), " N m"));
         line(c, str("key steer ", readout::fixed(t.input.steer_seconds, 2), " s to lock, ", readout::fixed(t.input.centre_seconds, 2), " s back"));
-        line(c, str("key half lock at ", readout::fixed(t.input.half_lock_speed, 1), " m/s"));
+        line(c, readout::aid_line(t.input));
+        if readout::shows_half_lock(t.input) { line(c, readout::half_lock_line(t.input)); }
         line(c, str("deadzones: stick ", readout::fixed(t.input.stick_deadzone, 2), ", trigger ", readout::fixed(t.input.trigger_deadzone, 2)));
         line(c, "F1 overlay  F5 reload  R reset  C camera");
         // A refusal names the file and the key, so it may run to several lines.

@@ -380,6 +380,34 @@ fn front_course(s: scenario::Sample) -> f32 {
     return atan2(dot(planar, physics::rotate(s.at.q, frame::LEFT)), dot(planar, forward(s.at)));
 }
 
+// The angle of the centreline wheel the front wheels' own angles come from (rig::steering_angles), left positive:
+// they are tangent to circles about one point on the rear axle's line, so the harmonic mean of their tangents is the
+// centreline wheel's. The two angles of a car with its wheels straight are 0.
+fn centreline_angle(s: scenario::Sample) -> f32 {
+    let a = tan(s.wheels[rig::FRONT_LEFT].steering_angle);
+    let b = tan(s.wheels[rig::FRONT_RIGHT].steering_angle);
+    guard abs(a + b) > 1.0e-9 else { return 0.0; }
+    return atan(2.0 * a * b / (a + b));
+}
+
+// The seconds from `from` until the car's |yaw rate| first stays under `rate` for `hold` seconds, or SETTLED_NEVER if
+// the trace ends first. The count is of samples and so of whole steps.
+let SETTLED_NEVER: f32 = 99.0;
+
+fn settling_time(trace: scenario::Sample[:], from: f32, rate: f32, hold: f32) -> f32 {
+    var since: f32 = -1.0;
+    for s in trace {
+        guard s.time >= from - 1.0e-4 else { continue; }
+        if abs(yaw_rate(s)) < rate {
+            if since < 0.0 { since = s.time; }
+            if s.time - since >= hold - 1.0e-4 { return since - from; }
+        } else {
+            since = -1.0;
+        }
+    }
+    return SETTLED_NEVER;
+}
+
 // The mean of `series` over each sample and the `window` seconds before it, `step` seconds apart: the moving
 // mean a noisy measure is read through. A sample early in the series has fewer to average.
 fn moving_mean(series: f32[:], window: f32, step: f32) -> f32[>..] {

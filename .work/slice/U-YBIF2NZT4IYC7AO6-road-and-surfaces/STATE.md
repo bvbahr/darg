@@ -410,6 +410,8 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
   - Held key at 72 km/h: side-slip −45°, a spin.
   - At the peak's steer: R 82.9 m against 58.5 m.
 
+- **Step 8 (steering aid) stopped at two G8 bound failures; not ticked.** `g8_tests` measures 60 Hz frames (the frame-rate cases 30/60/144/240 Hz), pipelines (a) and (b) identical for key-only input. Uniform road: every case meets the bounds except steady lateral acceleration on ice at 100 km/h, aided 0.759 (left) and 0.769 (right) against the unaided 0.852 and 0.869, shares 0.891 and 0.885 against 0.95 (front slip 3.1 deg aided against 53 to 59 deg unaided). Grip drop (dry 72 to ice at 2.5 s): the largest side-slip over [2.5, 5.5] s is 44.1 deg (left) and 41.9 deg (right) aided against 61.6 and 61.4 deg unaided, shares 0.715 and 0.682 against 0.6. Countersteer: each frame is one smoothing step to its target within 1.2e-7, the centreline wheel within 0.32 deg of the command over 231 and 232 steady frames. Stick alone: (a) raw full right (front slip 29.6 deg), (b) windowed (3.08 deg). Right key against the full left stick: (a) assisted key plus raw stick, (b) centres to 0. Frame rates (dry 72 km/h): steady lateral acceleration within 0.11 percent of the 240 Hz case at 30, 60 and 144 Hz, so the 3 percent bound is met.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -488,3 +490,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-17 step 7 review round 2: G10's limit counts len steps, exact termination in step counts, the wet recovery's held speed bounded, G6's lock window verified, g7 and g10 identical at -O2, -O1 and -O0; R45 ice and the circle tolerance still wait for the owner.
 - 2026-12-17 step 7 review round 3: the confirmation boundary tested at the sample it falls on, the step-7 casts and the helpers they use explicit, those five modules clean under `--debug`.
 - 2026-12-17 PLAN step 8, part 1: the steering aid on the input side: `input.steering_aid` (provisionally "off"), `aid_window`, `aid_speed`, the car's feedback (`command::Feedback`), the law and its two pipelines in `bindings`, their tuning and law tests
+- 2026-12-17 PLAN step 8, part 2: the overlay's assisted steer and aid line (half-lock line only with the aid off), `scenario::run_driven`, G8's uniform-road, grip-drop, countersteer, stick and frame-rate cases; the ice-100 km/h steady bound and the grip-drop side-slip bound fail as specified and go back to the owner; mutations not yet run

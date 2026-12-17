@@ -438,7 +438,7 @@ fn readings_at(presses: Press[:], seconds: f32) -> bindings::Readings {
 // bindings once a frame, and each step's controls made of it by `sim::controls`. The frames are cut into the step's
 // own whole steps as the paced playback does (stepper::paced), so a frame rate that does not divide the step rate
 // still runs every step. Records every step, the starting state first, and every frame into `frames`.
-fn run_driven(s: Scenario&, t: tuning::Tuning, drive: Drive, frames: Frame[>..]&) -> Sample[>..] {
+fn run_driven(s: Scenario&, t: tuning::Tuning, drive: const Drive&, frames: Frame[>..]&) -> Sample[>..] {
     guard round(1.0 / s.config.step) as i64 == t.step_hz else {
         abort(str("the scenario steps at ", 1.0 / s.config.step, " Hz, the tuning at ", t.step_hz));
     }
@@ -477,7 +477,9 @@ fn run_driven(s: Scenario&, t: tuning::Tuning, drive: Drive, frames: Frame[>..]&
 fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold: f32, frame_hz: i64,
              seconds: f32) -> Sample[>..] {
     var frames: Frame[>..] = [];
-    return run_driven(s, t, Drive { presses: [Press { at: 0.0, readings: readings }], hold: hold, frame_hz: frame_hz, seconds: seconds, .. }, frames);
+    var drive = Drive { hold: hold, frame_hz: frame_hz, seconds: seconds, .. };
+    drive.presses.push(Press { at: 0.0, readings: readings });
+    return run_driven(s, t, drive, frames);
 }
 
 // The game's sim on the course `c`, its car of rig `r` at the start named `id`, rolling at the start's speed in
