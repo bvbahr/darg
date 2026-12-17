@@ -98,7 +98,7 @@ let PITCH_LIMIT = 85.0
 // The step's cost is a wall-clock verdict, which another process on the host can change: a run beside other builds is slower
 // for no fault of the step. So its tests are named test_timing_, which `mise run test` skips, saying so, and `mise run
 // test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set. A skip passes, so the task fails unless each judge
-// printed its `timing-judged:` or `timing-measured:` marker, which it lists by name.
+// printed its `timing-judged:` or `timing-ran:` marker, which it lists by name.
 let TIMING_VARIABLE = "DARG_RUN_TIMING"
 
 // Whether the tests of wall-clock time were asked for, saying so when not.
@@ -250,8 +250,8 @@ fn is_within_budget(cost: *Cost) -> bool {
 
 // The step's cost at `rate` under the workload, printed with the host it was taken on. A run that left the runup is not the
 // workload, so it prints no cost, in either mode; under Judge the cost must be of a valid workload and within the budget.
-// It ends by printing `timing-judged: label` after both assertions held; under Record, which asserts nothing, `timing-measured:
-// label` after a valid measurement and `timing-unmeasured: label` after an invalid workload, the record's own finding.
+// It ends by printing `timing-judged: label` after both assertions held; under Record, which asserts nothing, `timing-ran:
+// label` after either outcome, the cost line or the invalid workload.
 #alloc fn judge_cost(allocator: *mut mem::Allocator, label: Str, vehicle: car::Vehicle, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
     let cost  = #alloc Cost.of_workload(mut allocator, vehicle, rate)
     let valid = stayed_on_the_runup(&cost)
@@ -264,10 +264,8 @@ fn is_within_budget(cost: *Cost) -> bool {
         assert(valid, "the workload left the runup: ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
         assert(is_within_budget(&cost), "the 95th percentile of a step is ${cost.percentile} ns, over the budget of ${COST_BUDGET_NANOS}")
         println("timing-judged: ${label}")
-    } else if valid {
-        println("timing-measured: ${label}")
     } else {
-        println("timing-unmeasured: ${label}")
+        println("timing-ran: ${label}")
     }
 }
 

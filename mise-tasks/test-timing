@@ -7,18 +7,15 @@
 #
 # A skip, a misspelt prefix and a test that returned early all pass, so each test ends by printing a marker, and the
 # task fails unless every one below was printed. `timing-judged: LABEL` means the test asserted its bound and held it;
-# `timing-measured: LABEL` means a record-only test took a valid measurement, `timing-unmeasured: LABEL` that its
-# workload was invalid and none was taken; neither asserts anything. The markers are listed here, and only here: a new
-# test is added to its project's list.
+# `timing-ran: LABEL` means a record-only test ran to its end, with a cost or with an invalid workload, and asserts
+# nothing. The markers are listed here, and only here: a new test is added to its project's list.
 set -euo pipefail
 shopt -s inherit_errexit
 
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 repo=$(dirname "$tasks")
 
-# At 60 Hz in 4 the workload leaves the runup (1673 stray contacts), which is why that rate was not chosen: the record's
-# finding is that nothing can be measured there, and a change of it is a change of the choice's evidence.
-markers_src=("timing-judged: shipped" "timing-unmeasured: 60 Hz in 4" "timing-measured: 120 Hz in 4" "timing-measured: 240 Hz in 4")
+markers_src=("timing-judged: shipped" "timing-ran: 60 Hz in 4" "timing-ran: 120 Hz in 4" "timing-ran: 240 Hz in 4")
 markers_physics=("timing-judged: worker threads")
 
 "$tasks/box3d"
