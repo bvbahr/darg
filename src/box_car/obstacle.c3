@@ -225,7 +225,7 @@ struct Ending
 
 fn Ending ending(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace, int step_hz, Step* step, float approach)
 {
-	assert(motion::contiguous(trace, step_hz, SETTLE_SECONDS), "an ending is read from a run with a gap, or too short to settle in");
+	assert(motion::reaches_at_least(trace, step_hz, SETTLE_SECONDS), "an ending is read from a run with a gap, or too short to settle in");
 	harness::Sample* last = &trace[trace.len - 1];
 	Ending end;
 	bool all_on_top = true;

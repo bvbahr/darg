@@ -197,6 +197,36 @@ fn void a_trace_with_a_hidden_sample_is_not_contiguous() @test
 	};
 }
 
+fn void a_zero_rate_or_a_bad_duration_is_not_contiguous() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} two = still(2, 0.0f, 0.4f, 0.0f);
+		two[1].time = 1.0f;
+		two[1].tick = 1;
+		assert(!motion::contiguous(two.array_view(), 0, 1.0f), "a rate of zero is contiguous");
+		assert(!motion::contiguous(two.array_view(), -1, 1.0f), "a negative rate is contiguous");
+		List{harness::Sample} full = still(61, 0.0f, 0.4f, 0.0f);
+		assert(motion::contiguous(full.array_view(), 60, 1.0f), "the control is not contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, -1.0f), "a negative duration is contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, zero / zero), "a NaN duration is contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, 1.0f / zero), "an infinite duration is contiguous");
+	};
+}
+
+fn void a_trace_longer_than_the_run_asked_is_not_contiguous() @test
+{
+	@pool()
+	{
+		// A 15 s trace with a moving sample at 13.5 s: read as a 14 s run it would pass and settle at nothing.
+		List{harness::Sample} trace = still(901, 0.0f, 0.4f, 0.0f);
+		trace[810].velocity.x = 0.2f;
+		assert(!motion::contiguous(trace.array_view(), 60, 14.0f), "15 s is contiguous as 14 s");
+		assert(motion::contiguous(trace.array_view(), 60, 15.0f), "15 s is not contiguous as 15 s");
+	};
+}
+
 fn void a_nan_timestamp_cannot_hide_a_moving_sample_from_the_settle() @test
 {
 	@pool()
@@ -381,7 +411,12 @@ fn void an_ending_is_not_read_from_a_run_too_short_to_settle_in() @test
 	@pool()
 	{
 		List{harness::Sample} short_run = still(31, 10.0f, 0.375f, 8.0f);
-		assert(!motion::contiguous(short_run.array_view(), 60, obstacle::SETTLE_SECONDS), "half a second covers the settle");
+		assert(!motion::reaches_at_least(short_run.array_view(), 60, obstacle::SETTLE_SECONDS), "half a second covers the settle");
+		List{harness::Sample} long_run = still(181, 10.0f, 0.375f, 8.0f);
+		assert(motion::reaches_at_least(long_run.array_view(), 60, obstacle::SETTLE_SECONDS), "three seconds do not reach one");
+		float zero = 0.0f;
+		long_run[100].time = zero / zero;
+		assert(!motion::reaches_at_least(long_run.array_view(), 60, obstacle::SETTLE_SECONDS), "a run with a NaN timestamp reaches the settle");
 	};
 }
 
