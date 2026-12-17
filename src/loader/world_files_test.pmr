@@ -63,8 +63,9 @@ let SLIDE_WITHIN = 0.10
     course_world::destroy(world)
 }
 
-// The regions the shipped course is paved in: the straight, the pad and the rollover's run.
-let PAVED_REGIONS = 3
+// The regions the shipped course is paved in: the straight, the pad and the rollover's run, and the jumps' two
+// approaches with their kickers and the first jump's table, downramp and landing.
+let PAVED_REGIONS = 6
 
 #alloc fn test_the_shipped_course_has_ground_everywhere_and_no_two_surfaces_at_one_height() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
@@ -270,9 +271,25 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
 }
 
 // The abutments of the shipped course, where a paved slab meets a hull, a turned box or a high box at its own height:
-// none. Its ramp toes (the jumps' kickers) meet a slab that is a box of its own, and its kerbs and rails stand off
-// the paving, so no wheel crosses from mesh to a shape of its own.
+// none. Its ramp toes (the jumps' kickers and downramp) are paved with the slab they rise from, and its kerbs and
+// rails stand off the paving, so no wheel crosses from mesh to a shape of its own.
 let ABUTMENT_COUNT = 0
+
+// The jumps' kickers, table and downramp are paved, each in the region of the approach or the landing it meets: the
+// flag in the content takes, as a marked shape that finds no slab to weld to would be built apart without a word.
+#alloc fn test_the_shipped_jumps_are_paved_with_their_approaches_and_landings() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course  = shipped(&mut allocator)
+    let regions = paving::regions_of(&course, &mut allocator)
+    let mut marked = 0
+    for index, element in course.elements {
+        if not element.paved then continue
+        set marked += 1
+        assert(regions.contains_where({ region => region.elements.contains(index) }), "${element.id} is paved")
+    }
+    assert(marked == 4)
+}
 
 #alloc fn test_no_shipped_paved_slab_meets_a_shape_of_its_own_at_its_height() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
@@ -305,6 +322,7 @@ fn apron_course(allocator: *mut mem::Allocator, course: course::Course) -> cours
             shape        = shape,
             position     = vecmath::Vec3(0.0, -0.23, APRON_RUN * f32(i)),
             rotation_deg = vecmath::ZERO3,
+            paved        = false,
         ))
     }
     let mut apron = course

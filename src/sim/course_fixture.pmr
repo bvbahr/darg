@@ -84,6 +84,13 @@ pub fn bevelled(allocator: *mut mem::Allocator, id: Str, material: Str, z: f32, 
     return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"hull\", \"points\": [${listed}] }, \"position\": [0.0, 0.0, 0.0] }")
 }
 
+// A ramp of `material`, 16 m wide about `x`, from its toe at y 0, `run` before the foot of its top edge at `z`, which is
+// `rise` high, over a flat bottom at -1: a kicker as the course's, marked paved or not.
+pub fn kicker(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, run: f32, rise: f32, paved: bool) -> Str {
+    let mark = if paved then ", \"paved\": true" else ""
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"profile\", \"width\": 16.0, \"points\": [[${-run}, -1.0], [0.0, -1.0], [0.0, ${rise}], [${-run}, 0.0]] }, \"position\": [${x}, 0.0, ${z}]${mark} }")
+}
+
 // A start at (`x`, `y`, `z`) heading `yaw_deg`, standing still.
 pub fn start(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, yaw_deg: f32) -> Str {
     return fmt(mut allocator, "{ \"id\": \"${id}\", \"note\": \"for a test\", \"position\": [${x}, ${y}, ${z}], \"yaw_deg\": ${yaw_deg}, \"speed\": 0.0 }")

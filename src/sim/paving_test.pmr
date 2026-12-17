@@ -372,3 +372,35 @@ struct Splayed {
         }
     }
 }
+
+// A ramp marked paved is paved with the slab it rises from: its toe is a seam of the region's mesh, the corners of the
+// slab's end and of the ramp's foot being the same points, and the ramp's top is a slope no triangle of which is flat.
+#alloc fn test_a_ramp_marked_paved_is_one_mesh_with_the_slab_it_rises_from() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 0.0, 4.0, 1.0, paved = true),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    assert(regions.len() == 1)
+    assert(regions[0].elements.len() == 2)
+    let made = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
+    for x in [f32(-8.0), 8.0] {
+        let toe = vecmath::Vec3(x, 0.0, -4.0)
+        assert(has_point(made, 0, toe) and has_point(made, 1, toe), "the toe's corner is a point of both slabs")
+        assert(has_point(made, 1, vecmath::Vec3(x, 1.0, 0.0)), "the ramp's top edge is as high as it rises")
+    }
+    assert(conforms(made))
+}
+
+// A ramp not marked paved is a shape of its own, as it was: nothing is paved.
+#alloc fn test_a_ramp_not_marked_paved_is_no_region() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 0.0, 4.0, 1.0, paved = false),
+    ])
+    assert(regions_of(&course, &mut allocator).len() == 0)
+}

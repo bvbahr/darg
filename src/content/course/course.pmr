@@ -61,6 +61,8 @@ pub enum Shape {
 }
 
 // A static, collidable, drawn body. `rotation_deg` is pitch, yaw and roll about x, y and z, applied roll first.
+// `paved` says a wheel crosses from it onto the slabs it meets without a seam, which a box at a drivable height
+// that is not turned is anyway: it asks it of a box that is higher, or a ramp (sim/paving).
 pub struct Element {
     pub id:           Str,
     pub origin:       Origin,
@@ -68,6 +70,7 @@ pub struct Element {
     pub shape:        Shape,
     pub position:     vecmath::Vec3,
     pub rotation_deg: vecmath::Vec3,
+    pub paved:        bool,
 }
 
 // A drawn box that never collides: lines, distance ticks, radii.
