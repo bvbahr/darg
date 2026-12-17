@@ -39,6 +39,10 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Form: `mise run capture -- DIR [VIEW...] [-DARG_FLAG [VALUE]...]`; arguments from the first dash-led one on go to darg after the fixed flags. `mise run capture -- DIR` is unchanged (chase).
+- Prediction, before looking: flags not passed means the -overlay frames hash the same as the plain ones; a bad flag means a zero exit.
+- Result: frame-00000.png, -00145 and -00290 differ by hash between /scratch/agent1/darg/U-TGIPHHXMJAJ4TNYU/plain/chase and .../overlay/chase. `-nosuchflag` fails the capture (exit 2) with darg's "error: unknown flag: -nosuchflag" and usage.
+- No test exists for the capture task (tests cover check-imports, hooks, env, fetch); none added.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
