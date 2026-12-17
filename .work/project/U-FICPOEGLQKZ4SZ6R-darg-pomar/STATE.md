@@ -108,3 +108,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged #88 (backstop-cleanup) and closed U-5VMREA4CBEB2OYLW; slope-transitions and spring-force at astra round 3
 - 2026-12-17 drive: merged #105 (mass-readback), recorded D-GAV56FW7GCVFGKDM, closed U-54MMDXQAS62FEXBX; contact-capacity next in the solo CI queue
 - 2026-12-17 drive: merged #107 (contact-capacity), recorded L-4GNNDA6C5VGJ4KDN and L-HACWFSZQSARVAKJX, closed U-ICFVRNLKTV6ZY6PO; spring-force (astra round 8 ready) next to PR; gate-flakes round-1 fixes under way
+- 2026-12-17 drive: merged #109 (spring-force), corrected L-RMADK4UZQE2FMWVR, recorded B-BAZXHK3MFCVYBWE5, closed U-E5YPXF3X2G45HWXQ; gate-flakes round-2 fixes under way
