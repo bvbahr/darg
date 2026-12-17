@@ -6,12 +6,12 @@
 // `run` and `lift`).
 module darg::scenario::keyed;
 
-import darg::box_car::driver;
-import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::fixture;
 import darg::scenario::harness;
 import darg::sim::command;
 import darg::sim::maths;
+import darg::sim::rig;
 import std::collections::list;
 
 // The command asked from `at` seconds until the next key.
@@ -41,7 +41,7 @@ fn int steps_in(float seconds, int step_hz)
 
 // The starting state, then one sample after each of the steps that make `seconds`, each under what the keys hold at the time
 // the step starts. The samples are in the temporary allocator.
-fn List{harness::Sample} run(harness::Scenario* scenario, Key[] keys, float seconds, float drive_torque = driver::STEADY_TORQUE)
+fn List{harness::Sample} run(harness::Scenario* scenario, Key[] keys, float seconds, float drive_torque = fixture::STEADY_TORQUE)
 {
 	List{harness::Sample} trace;
 	trace.tinit();
@@ -50,7 +50,7 @@ fn List{harness::Sample} run(harness::Scenario* scenario, Key[] keys, float seco
 	for (int i = 0; i < steps; i++)
 	{
 		float now = harness::time_of(scenario.tick, scenario.config.world.step_hz);
-		trace.push(scenario.step(driver::commands(&scenario.rig.spec, held_at(keys, now), drive_torque)));
+		trace.push(scenario.step(scenario.commands(held_at(keys, now), drive_torque)));
 	}
 	return trace;
 }
@@ -59,7 +59,7 @@ fn List{harness::Sample} run(harness::Scenario* scenario, Key[] keys, float seco
 // move up and have no velocity.
 fn void lift(harness::Scenario* scenario, float height)
 {
-	BodyId[1 + spec::WHEELS] bodies;
+	BodyId[1 + rig::CORNERS] bodies;
 	bodies[0] = scenario.car.chassis;
 	foreach (i, &wheel : scenario.car.wheels) bodies[1 + i] = wheel.body;
 	foreach (body : bodies)

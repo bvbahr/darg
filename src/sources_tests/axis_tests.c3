@@ -7,12 +7,13 @@
 // from the pinned sources, so the steering, the spin and the springs are the ones the game drives.
 module darg::sources_tests::axis_tests;
 
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::fixture;
 import darg::scenario::harness;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::wheel;
 import darg::sources_tests::rig_tests;
 import std::collections::list;
@@ -36,7 +37,7 @@ fn void a_command_to_the_right_turns_the_front_wheels_to_the_right() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		spec::Spec* spec = &fixture.rig.spec;
+		rig::Rig* rg = &fixture.rig;
 		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		command::Command right = { .steer = 0.5f };
@@ -48,14 +49,14 @@ fn void a_command_to_the_right_turns_the_front_wheels_to_the_right() @test
 		harness::measure("W0 left wheel's steering angle", left_wheel);
 		harness::check("W0 supplementary: a command to the right gives both front wheels a negative joint angle", right_wheel < 0.0f && left_wheel < 0.0f);
 		harness::check("W0 supplementary: the inner wheel of the turn, the right, takes the larger angle", -right_wheel > -left_wheel);
-		float track = 2.0f * spec.half_track();
+		float track = 2.0f * rg.half_track();
 		float cotangents = 1.0f / math::tan(-left_wheel) - 1.0f / math::tan(-right_wheel);
 		harness::measure("W0 Ackermann: the outer wheel's cotangent less the inner's", cotangents);
-		harness::measure("W0 Ackermann: the track over the wheelbase", track / spec.wheelbase());
+		harness::measure("W0 Ackermann: the track over the wheelbase", track / rg.wheelbase());
 		harness::check("W0 supplementary: the front wheels roll towards -x, to the right", rolls_towards_x(&scenario.car.wheels[0]) < 0.0f && rolls_towards_x(&scenario.car.wheels[1]) < 0.0f);
 		foreach (i, state : last.wheels)
 		{
-			if (!spec.wheels[i].steered) harness::measure(string::tformat("W0 unsteered wheel %d's steering angle", i), state.steering_angle);
+			if (!theory::corner_at(rg, i).wheel.steered) harness::measure(string::tformat("W0 unsteered wheel %d's steering angle", i), state.steering_angle);
 		}
 	};
 }
@@ -71,14 +72,14 @@ fn void a_positive_seam_angle_turns_the_front_wheels_to_the_left() @test
 		fixture::Fixture fixture = pinned.fixture();
 		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
-		wheel::Command[spec::WHEELS] asked;
+		wheel::Command[rig::CORNERS] asked;
 		foreach (&ask : asked) ask.steer_angle = 0.2f;
 		scenario.run_held(scenario.steps_for(1.0f), asked);
 		foreach (i, &wheel : scenario.car.wheels)
 		{
 			float rolling = rolls_towards_x(wheel);
 			harness::measure(string::tformat("W0 wheel %d's rolling direction x, against sin 0.2 = %g for a steered one", i, math::sin(0.2f)), rolling);
-			if (fixture.rig.spec.wheels[i].steered) harness::check(string::tformat("W0 supplementary: steered wheel %d rolls towards +x, to the left", i), rolling > 0.0f);
+			if (theory::corner_at(&fixture.rig, i).wheel.steered) harness::check(string::tformat("W0 supplementary: steered wheel %d rolls towards +x, to the left", i), rolling > 0.0f);
 		}
 	};
 }
@@ -106,7 +107,7 @@ fn void a_positive_spin_rolls_the_car_forward_and_the_springs_stand_up() @test
 		harness::check("W0 supplementary: a positive spin speed turns the wheel about +x", spin.x > 0.0f);
 		foreach (i, state : last.wheels)
 		{
-			harness::measure(string::tformat("W0 wheel %d's travel up its joint's axis against the sag (W1.1 gates it)", i), state.travel / fixture.rig.spec.rest());
+			harness::measure(string::tformat("W0 wheel %d's travel up its joint's axis against the sag (W1.1 gates it)", i), state.travel / theory::rest(&fixture.rig));
 			harness::check(string::tformat("W0 supplementary: wheel %d stands up its joint's axis, above its free point", i), state.travel > 0.0f);
 		}
 	};

@@ -16,17 +16,16 @@
 // comparison beside it measures many contacts across the workers (src/tests/pile_tests.c3).
 module darg::sources_tests::stability_tests;
 
-import darg::box_car::car;
-import darg::box_car::driver;
-import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::fixture;
 import darg::scenario::harness;
 import darg::scenario::keyed;
 import darg::scenario::motion;
 import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
-import darg::sources_tests::box_car_tests;
+import darg::sim::rig;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -102,9 +101,9 @@ fn bool sample_from(List{harness::Sample}* trace, float seconds, harness::Sample
 
 // The drive under `config`: the keys until BRAKE_UNTIL, then the car lifted DROP metres and left to fall for
 // LANDING_SECONDS. The landing's first sample is the lifted pose, as the reference's is.
-fn Drive drive(car::Rig* rig, harness::Config config)
+fn Drive drive(fixture::Fixture* fixture, harness::Config config)
 {
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	harness::check("W9 the world keeps the workers it was asked for", physics::world_get_worker_count(scenario.world) == (CInt)config.world.workers);
 	keyed::Key[5] script = keys();
@@ -165,19 +164,19 @@ fn harness::Config cell(int rate, int sub_steps)
 
 // One cell of the grid: every state of the drive finite and bounded, the travel inside its stops, the car upright, its ride
 // height off the fine reference by no more than the cell's margin, and from 1/60 s on its acceleration as the torque says.
-fn void check_cell(car::Rig* rig, harness::Config config, Drive* reference)
+fn void check_cell(fixture::Fixture* fixture, harness::Config config, Drive* reference)
 {
 	@pool()
 	{
 		int rate = config.world.step_hz;
 		int sub_steps = config.world.sub_steps;
 		String name = string::tformat("W9 step 1/%d, %d sub-steps: ", rate, sub_steps);
-		Drive run = drive(rig, config);
+		Drive run = drive(fixture, config);
 		harness::check(string::tformat("%sthe drive took samples", name), run.trace.len() > 0);
-		spec::Spec* car_spec = &rig.spec;
+		rig::Rig* rg = &fixture.rig;
 		// The spring's travel limits, the same at every corner: the front left's, as Goose reads them.
-		float lower = car_spec.rest() - car_spec.droop;
-		float upper = car_spec.rest() + car_spec.bump;
+		float lower = theory::rest(rg) - theory::droop(rg);
+		float upper = theory::upper_travel(rg);
 		bool all_finite = true;
 		float fastest;
 		float fastest_spin;
@@ -212,7 +211,7 @@ fn void check_cell(car::Rig* rig, harness::Config config, Drive* reference)
 		);
 		if (rate >= ACCELERATION_FROM_RATE)
 		{
-			float a = theory::drive_acceleration(car_spec, driver::STEADY_TORQUE);
+			float a = theory::drive_acceleration(rg, fixture::STEADY_TORQUE);
 			harness::within(string::tformat("%sspeed after the throttle, against a t", name), motion::speed(&run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), ACCELERATION_LOW, ACCELERATION_HIGH);
 		}
 	};
@@ -222,16 +221,16 @@ fn void the_drive_is_stable_across_steps_and_sub_steps() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		Drive reference = drive(&rig, cell(REFERENCE_RATE, harness::SCENARIO_SUB_STEPS));
+		fixture::Fixture fixture = pinned.fixture();
+		Drive reference = drive(&fixture, cell(REFERENCE_RATE, harness::SCENARIO_SUB_STEPS));
 		foreach (rate : RATES)
 		{
-			foreach (sub_steps : SUB_STEPS) check_cell(&rig, cell(rate, sub_steps), &reference);
+			foreach (sub_steps : SUB_STEPS) check_cell(&fixture, cell(rate, sub_steps), &reference);
 		}
-		check_cell(&rig, cell(FINE_RATE, FINE_SUB_STEPS), &reference);
+		check_cell(&fixture, cell(FINE_RATE, FINE_SUB_STEPS), &reference);
 	};
 }
 
@@ -240,11 +239,11 @@ fn void the_car_stands_still_at_a_fine_step() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Scenario scenario = harness::create(&rig, cell(FINE_RATE, FINE_SUB_STEPS));
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, cell(FINE_RATE, FINE_SUB_STEPS));
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(REST_SECONDS));
 		harness::check("W9 the rest run took steps", trace.len() > 0);
@@ -311,7 +310,7 @@ fn void the_drive_comparison_sees_each_component() @test
 		harness::check("W9 comparison: a copy of a drive is the same drive", same_drive(&base, &same));
 		for (int component = 0; component < 7; component++)
 		{
-			for (int where = 0; where < 1 + spec::WHEELS; where++)
+			for (int where = 0; where < 1 + rig::CORNERS; where++)
 			{
 				Drive other;
 				other.trace.tinit();
@@ -341,19 +340,19 @@ fn void the_drive_repeats_to_the_bit() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture fixture = pinned.fixture();
 		harness::Config config = harness::defaults();
-		Drive once = drive(&rig, config);
-		Drive twice = drive(&rig, config);
+		Drive once = drive(&fixture, config);
+		Drive twice = drive(&fixture, config);
 		// The 660 steps of the keys and the 180 of the fall, each segment with its starting sample.
 		harness::check("W9 the drive at 1/60 s has 842 samples to compare", once.trace.len() == 842);
 		harness::check("W9 the same drive twice agrees in every component of every transform", same_drive(&once, &twice));
 		harness::Config workers = config;
 		workers.world.workers = 4;
-		Drive threaded = drive(&rig, workers);
+		Drive threaded = drive(&fixture, workers);
 		harness::check("W9 finding: this drive at 1/60 s with 4 sub-steps agrees between 1 worker and 4", same_drive(&once, &threaded));
 	};
 }

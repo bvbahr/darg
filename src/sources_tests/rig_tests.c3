@@ -8,8 +8,11 @@
 module darg::sources_tests::rig_tests;
 
 import darg::scenario::fixture;
+import darg::scenario::harness;
 import darg::sim::assembly;
+import darg::sim::command;
 import darg::sim::content;
+import darg::sim::maths;
 import darg::sim::rig;
 import darg::sim::tuning;
 import darg::sim::vehicle;
@@ -373,10 +376,11 @@ fn void the_rig_holds_the_ride_it_was_sized_to() @test
 	};
 }
 
-// A scenario reads the 4x4 through a spec in the golden's order (front right, front left, rear right, rear left), where the rig's
-// is front left, front right, rear left, rear right: each place holds the other side's corner, with the rig's own figures, and
-// the whole car weighs the chassis and its four tyres by hand.
-fn void the_scenarios_fixture_describes_the_rig_in_the_goldens_order() @test
+// A scenario reads the 4x4 in the golden's order (front right, front left, rear right, rear left), where the rig's is front left,
+// front right, rear left, rear right: each place of the built car holds the other side's corner, at the rig's own site, and the
+// commands of a full left lock, a throttle and the pedal reach the wheels they are for. The whole car weighs the chassis and its
+// four tyres by hand.
+fn void the_scenarios_fixture_builds_the_rig_in_the_goldens_order() @test
 {
 	@pool()
 	{
@@ -386,16 +390,33 @@ fn void the_scenarios_fixture_describes_the_rig_in_the_goldens_order() @test
 		fixture::Fixture fixture = pinned.fixture();
 		// Golden place -> rig corner, by hand: FR 1, FL 0, RR 3, RL 2.
 		sz[4] expected = { 1, 0, 3, 2 };
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
+		defer scenario.destroy();
+		harness::Sample start = scenario.sample();
+		float[<3>] origin = maths::vector(start.chassis.p);
 		foreach (place, corner : expected)
 		{
-			assert(fixture.rig.spec.wheels[place].hub == pinned.rig.corners[corner].wheel.site, "place %d does not hold the rig's corner %d", place, corner);
-			assert(fixture.rig.spec.wheels[place].steered == pinned.rig.corners[corner].wheel.steered, "place %d's steering is not corner %d's", place, corner);
-			assert(fixture.rig.spec.wheels[place].pedal == pinned.rig.corners[corner].brake.pedal, "place %d's pedal is not corner %d's", place, corner);
+			float[<3>] hub = maths::vector(start.bodies[place].p) - origin;
+			float[<3>] site = pinned.rig.corners[corner].wheel.site;
+			assert(math::abs(hub.x - site.x) < 0.0001f && math::abs(hub.y - site.y) < 0.0001f && math::abs(hub.z - site.z) < 0.0001f, "place %d does not stand at the rig's corner %d", place, corner);
 		}
 		// The right front is the golden's first place and sits at the rig's negative x.
-		assert(fixture.rig.spec.wheels[0].hub.x < 0.0f && fixture.rig.spec.wheels[1].hub.x > 0.0f, "the golden's first place is not on the right");
+		assert(start.bodies[0].p.x < start.chassis.p.x && start.bodies[1].p.x > start.chassis.p.x, "the golden's first place is not on the right");
+
+		// A full left lock turns the front pair, the left wheel the more, and leaves the rear pair straight.
+		command::Command left = { .steer = -1.0f };
+		wheel::Command[4] steered = scenario.commands(left);
+		rig::Angles angles = pinned.rig.steering_angles(1.0f);
+		assert(near(steered[1].steer_angle, angles.left, 0.00001f) && near(steered[0].steer_angle, angles.right, 0.00001f), "the lock does not reach the front pair as the rig has it");
+		assert(steered[2].steer_angle == 0.0f && steered[3].steer_angle == 0.0f, "a rear wheel is steered");
+
+		// The pedal holds each wheel with its own corner's torque.
+		command::Command braked = { .brake = 1.0f };
+		wheel::Command[4] stopped = scenario.commands(braked);
+		foreach (place, corner : expected) assert(stopped[place].spin_torque == pinned.rig.corners[corner].brake.pedal, "place %d's pedal is not corner %d's", place, corner);
+
 		float whole = pinned.rig.chassis.mass + 4.0f * WHEEL_MASS;
-		assert(within(fixture.rig.spec.whole_mass, whole, 0.00001f), "the car weighs %g kg, by hand %g", fixture.rig.spec.whole_mass, whole);
+		assert(within(scenario.car.mass(), whole, 0.0001f), "the car weighs %g kg, by hand %g", scenario.car.mass(), whole);
 		assert(near(fixture.standing_height(), pinned.rig.standing_height, 0.0f), "the car stands %g m, the rig's %g", fixture.standing_height(), pinned.rig.standing_height);
 	};
 }
