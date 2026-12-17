@@ -39,7 +39,9 @@ Three coders write the exercise while the lead reads the record and the ecosyste
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] backlog: main's pre-push check should not depend on which python3 is first on PATH; the host's mise shim fails it in the pushed copy
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 the host's python3 shim fails main's pre-push check inside its copy (L-VAZVC6ILMWP4ORKQ); pushed with /usr/bin ahead on PATH, every check still run
