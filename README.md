@@ -29,7 +29,7 @@ mise run test               # the headless tests: CPU only, no display, no GPU; 
 mise run fmt                # format the sources
 mise run run                # build and run darg from the checkout
 mise run smoke              # build and draw a few frames on a virtual display, as CI does
-mise run capture -- DIR [VIEW…] [-FLAG [VALUE]]… # a release build driven through a turn headless, seen from each -view: stills, a clip, the poses and a contact sheet, in DIR
+mise run capture -- DIR [VIEW…] [-FLAG [VALUE]]… # a release build driven through a turn headless, seen from each -view: stills, a clip, the poses and a contact sheet, in DIR; darg's flags go after the views, except -view, -frames, -frame-hz, -capture and -every, which the task fixes; -throttle and -steer replace its drive
 ```
 
 `mise tasks` lists them all; arguments for the program a task runs go after `--`.
