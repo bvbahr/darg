@@ -90,22 +90,34 @@ fn on_the_road(short: f32) -> vecmath::Vec3 {
     return vecmath::Vec3(0.7, RADIUS, obstacle_fixture::WALL_AT - short)
 }
 
-fn classifies(label: Str, hubs: [car::WHEELS]vecmath::Vec3, front: f32, want: obstacle_fixture::Outcome) {
+// Whether the pose is classified as `want`, saying what it was classified as.
+fn classifies(label: Str, hubs: [car::WHEELS]vecmath::Vec3, front: f32, want: obstacle_fixture::Outcome) -> bool {
     let got = obstacle_fixture::classify(obstacle_fixture::StepPose(hubs = hubs, front = front), RADIUS)
-    println("${label}: ${obstacle_fixture::outcome_name(got)}")
-    assert(got == want, "${label}: classified ${obstacle_fixture::outcome_name(got)}, wanted ${obstacle_fixture::outcome_name(want)}")
+    println("${label}: ${obstacle_fixture::outcome_name(got)}, wanted ${obstacle_fixture::outcome_name(want)}")
+    return got == want
 }
 
 // The outcome of a car on hand-built poses, one per rule of the classifier and one for each boundary: the hubs are in the
-// wheels' order, front left, front right, rear left, rear right, and `front` is the chassis' front past the face.
+// wheels' order, front left, front right, rear left, rear right, and `front` is the chassis' front past the face. Every row is
+// printed before the test judges them, so that one wrong row does not hide the rest.
 fn test_the_step_classifier_tells_each_outcome_from_the_rest_by_its_rule() {
-    classifies("four hubs on top", [on_top(1.0), on_top(1.0), on_top(0.5), on_top(0.5)], 3.0, obstacle_fixture::Outcome.Climbed)
-    classifies("both fronts on top, both rears short of the face", [on_top(1.0), on_top(1.0), on_the_road(1.0), on_the_road(1.0)], 0.3, obstacle_fixture::Outcome.Hung)
-    // A front hub above the height and inside the width but short of the near face is not on top.
-    classifies("fronts lifted short of the near face", [on_top(-0.1), on_top(-0.1), on_the_road(2.0), on_the_road(2.0)], -0.2, obstacle_fixture::Outcome.Arrested)
-    classifies("none on top, the front 0.2 m short of the face", [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -0.2, obstacle_fixture::Outcome.Arrested)
-    classifies("none on top, the front exactly 0.5 m short", [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -0.5, obstacle_fixture::Outcome.Rebounded)
-    classifies("none on top, the front 3 m short", [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -3.0, obstacle_fixture::Outcome.Rebounded)
-    classifies("none on top, the front 0.3 m past the face", [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], 0.3, obstacle_fixture::Outcome.Neither)
-    classifies("one front on top, the rest short, the front 3 m short", [on_top(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -3.0, obstacle_fixture::Outcome.Neither)
+    let road = [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)]
+    let mut wrong = 0
+    let rows = [
+        classifies("four hubs on top", [on_top(1.0), on_top(1.0), on_top(0.5), on_top(0.5)], 3.0, obstacle_fixture::Outcome.Climbed),
+        classifies("both fronts on top, both rears short of the face", [on_top(1.0), on_top(1.0), on_the_road(1.0), on_the_road(1.0)], 0.3, obstacle_fixture::Outcome.Hung),
+        // A front hub above the height and inside the width but short of the near face is not on top.
+        classifies("fronts lifted short of the near face", [on_top(-0.1), on_top(-0.1), on_the_road(2.0), on_the_road(2.0)], -0.2, obstacle_fixture::Outcome.Arrested),
+        classifies("none on top, the front 0.2 m short of the face", road, -0.2, obstacle_fixture::Outcome.Arrested),
+        classifies("none on top, the front exactly 0.5 m short",     road, -0.5, obstacle_fixture::Outcome.Rebounded),
+        classifies("none on top, the front 3 m short",               road, -3.0, obstacle_fixture::Outcome.Rebounded),
+        classifies("none on top, the front 0.3 m past the face",     road,  0.3, obstacle_fixture::Outcome.Neither),
+        classifies("one front on top, the rest short, the front 3 m short", [on_top(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -3.0, obstacle_fixture::Outcome.Neither),
+    ]
+    for right in rows {
+        if not right {
+            set wrong = wrong + 1
+        }
+    }
+    assert(wrong == 0, "${wrong} poses were classified wrongly: the lines above say which")
 }
