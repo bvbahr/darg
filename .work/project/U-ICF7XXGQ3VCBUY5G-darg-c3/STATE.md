@@ -125,3 +125,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: S4 PR 7 (#117, scripted runs, build and tuning identity, drive task, README) merged after three Astra rounds; gates 547+5 tests, 152 source tests, build and smoke rc 0, CI passed; S4 awaits the owner's first-drive sheet
 - 2026-12-17 drive: S4 code complete and held for the owner's first-drive sheet; wave C's S5b and S5c initialize started (designs, held for owner questions); S5a waits on the drive notes
 - 2026-12-17 drive: S5c design (#120) merged after Astra round 4 ready; its questions 1, 2, 3 and 5 on the sheet c3-s5c-design
+- 2026-12-17 drive: S5b design (#119) merged after Astra round 6 ready; its six questions on the sheet c3-s5b-design
