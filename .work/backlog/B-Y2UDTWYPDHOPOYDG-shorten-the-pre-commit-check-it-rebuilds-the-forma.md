@@ -11,4 +11,4 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ## Notes
-TODO
+- W: the whole check outlasts an agent's 120 s tool timeout, so every W commit ran its hook in the background or was grouped

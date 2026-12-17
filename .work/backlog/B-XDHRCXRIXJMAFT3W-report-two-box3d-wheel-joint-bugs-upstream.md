@@ -17,3 +17,4 @@ Also Goose's WheelJointDef comment names the wrong axes. Repro: the W slice's wh
 - goose_physics' closest_point skips mesh shapes on a body (returns 3.4e38) and crashes on a mesh shape given directly (L-6JJLEMEGT4QHZDLX); repro: a paved region's body from S3's course_world.
 - owner (sheet s4-feel): draft the reports on the dert shelf (/opt/coding/share/darg/upstream/); the owner files them
 - C3 line: the Goose binding's reports (the WheelJointDef comment, closest_point) and the drafting are the Goose line's, on main. Here the two Box3D bugs are confirmed through the C3 binding and the evidence added to the same drafts, so upstream gets one report per bug.
+- C3 line, W: the getter is faulty, not stale (L-XN23I7UYPX336U6C): the upstream report names the mixed-up lower limit and impulse and the upper impulse's sign; the doubled warm-start is confirmed in the car's acceleration (L-F5UDW75KMBPHCLHJ)
