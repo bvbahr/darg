@@ -266,6 +266,38 @@ enum Spoil {
     course_world::destroy(drive.now.world)
 }
 
+// An override that no loader accepts, whose one key and whose array of values are each as long as a document allows, is
+// refused at start and on a reload, and a reload leaves the drive as it was. The merge walks every value of what it lays on the
+// base, and must not write the path of each: that is 3 GB of paths here (oversize_fixture::hostile).
+#alloc fn test_an_override_with_a_key_and_an_array_as_long_as_a_document_may_be_is_refused_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let hostile = oversize_fixture::hostile(&mut allocator)
+    assert(hostile.len() <= reader::DOCUMENT_MOST, "the override is ${hostile.len()} bytes")
+    let file    = override_fixture::written(&mut allocator, "hostile", "{}")
+    let request = session::Request(folder = "content", over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = held(&drive)
+    override_fixture::rewritten(file, hostile)
+    for pressed in [RESET, RESTART] {
+        let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(before.step_hz))
+        let said  = taken.refusal orelse panic("the hostile override was not refused")
+        assert(said.contains("course/surfaces.json is longer than"), said)
+        assert(not taken.reloaded and same(before, held(&drive)))
+    }
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        assert(fmt(&mut allocator, "${err}").contains("course/surfaces.json is longer than"), "refused at start, naming the document")
+        override_fixture::removed(file)
+        course_world::destroy(drive.now.world)
+        return
+    }
+    panic("the hostile override was opened at start")
+}
+
 // A reload to a world that steps at another rate takes the frame's steps at the new world's rate, and its stepper
 // interpolates from there: 11 ticks of a 144 Hz clock are 18 steps and a third over at 240 Hz and 4 and 7/12 over at 60 Hz,
 // and the 18 are not taken by the world that steps 60 times a second, whose frame they would advance four times as far.
@@ -422,9 +454,9 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     panic("${name} was opened at start")
 }
 
-// The most parts of elements the format allows are loaded, whose world asks more than a generation keeps: refused naming the
+// A sample of 24 parts of 2000 elements each is loaded, and its world asks more than a generation keeps: refused naming the
 // bytes and WORLD_MOST, before anything is built.
-#alloc fn test_the_most_elements_the_format_allows_are_refused_naming_the_world_limit_at_start_and_on_a_reload() {
+#alloc fn test_a_sample_of_24_parts_of_2000_elements_is_refused_naming_the_world_limit_at_start_and_on_a_reload() {
     #alloc refused_at_start_and_on_a_reload(oversize_fixture::Kind.Elements, course::PARTS_MOST - oversize_fixture::SHIPPED, "worldcap", [
         "the course's world and the rig need ",
         "a limit of the program (session::WORLD_MOST)",

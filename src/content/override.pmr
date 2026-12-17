@@ -37,40 +37,64 @@ pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
     }
 }
 
-// `base` with `over` laid on it.
-pub fn merge(allocator: *mut mem::Allocator, base: *json::Value, over: *json::Value) -> json::Value | Refused {
-    return merged(mut allocator, "", base, over) orelse return
+// How a step of a path goes from a value to the one inside it.
+enum Step {
+    Member,   // the member of an object, by its key
+    Entry,    // the entry of an array merged by id, by its id
+    Index,    // the entry of an array at a position, for one with no id to name it by
 }
 
-fn merged(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+// One step of the path to the value the merge is at. The merge walks with these on a stack, a step a level deep, and writes the
+// path as text only to refuse, once: a path written for every value would cost the length of a long key a value over, which a
+// document the size of a document may make more than an arena holds.
+struct Seg {
+    step:  Step,
+    text:  Str,
+    index: int,
+}
+
+fn Seg.member  (key: Str)   -> Seg { return Seg(step = Step.Member, text = key, index = 0) }
+fn Seg.entry   (id: Str)    -> Seg { return Seg(step = Step.Entry, text = id, index = 0) }
+fn Seg.position(index: int) -> Seg { return Seg(step = Step.Index, text = "", index = index) }
+
+// `base` with `over` laid on it.
+pub fn merge(allocator: *mut mem::Allocator, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    let mut trail = Array[Seg].with_cap(mut allocator, 16)
+    return merged(mut allocator, &mut trail, base, over) orelse return
+}
+
+fn merged(allocator: *mut mem::Allocator, trail: *mut Array[Seg], base: *json::Value, over: *json::Value) -> json::Value | Refused {
     let kind = json::kind(base)
     if json::kind(over) != kind {
-        return Refused(path = path, why = Why.TypeChange(base = kind, given = json::kind(over)))
+        return Refused(path = path_of(mut allocator, trail), why = Why.TypeChange(base = kind, given = json::kind(over)))
     }
     if kind == json::Kind.Object {
-        return merge_object(mut allocator, path, base, over) orelse return
+        return merge_object(mut allocator, mut trail, base, over) orelse return
     }
     if kind == json::Kind.Array and is_keyed(base) {
-        return merge_array(mut allocator, path, base, over) orelse return
+        return merge_array(mut allocator, mut trail, base, over) orelse return
     }
-    check_unique(mut allocator, path, over) orelse return
+    check_unique(mut allocator, mut trail, over) orelse return
     return *over
 }
 
-fn merge_object(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+fn merge_object(allocator: *mut mem::Allocator, trail: *mut Array[Seg], base: *json::Value, over: *json::Value) -> json::Value | Refused {
     // The merge builds this object anew, and a repeat in the base would be dropped on the way, hiding it from
     // its loader: so the base's repeats are refused here, as the override's are.
-    repeated_keys(mut allocator, path, base) orelse return
-    repeated_keys(mut allocator, path, over) orelse return
+    repeated_keys(mut allocator, mut trail, base) orelse return
+    repeated_keys(mut allocator, mut trail, over) orelse return
     json::members(over, { key, _ =>
         if json::get(base, key) == none {
-            return Refused(path = in_object(mut allocator, path, key), why = Why.UnknownKey)
+            return Refused(path = path_to(mut allocator, mut trail, Seg.member(key)), why = Why.UnknownKey)
         }
     })
     let mut out = json::Value.new_object(mut allocator)
     json::members(base, { key, value =>
         let kept = if let part = json::get(over, key) {
-            merged(mut allocator, in_object(mut allocator, path, key), &value, &part) orelse return
+            mut trail.push(mut allocator, Seg.member(key))
+            let inside = merged(mut allocator, mut trail, &value, &part) orelse return
+            let _ = mut trail.pop()
+            inside
         } else {
             value
         }
@@ -79,25 +103,27 @@ fn merge_object(allocator: *mut mem::Allocator, path: Str, base: *json::Value, o
     return out
 }
 
-fn merge_array(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+fn merge_array(allocator: *mut mem::Allocator, trail: *mut Array[Seg], base: *json::Value, over: *json::Value) -> json::Value | Refused {
     let mut seen = Array[Str].with_cap(mut allocator, json::len(over))
     for i in 0..json::len(over) {
         let item = json::at(over, i) orelse panic("an index below the length has an element")
-        let id   = entry_id(mut allocator, at_index(mut allocator, path, i), &item) orelse return
-        let name = in_array(mut allocator, path, id)
+        let id   = entry_id(mut allocator, mut trail, i, &item) orelse return
         if seen.contains(id) {
-            return Refused(path = name, why = Why.IdTwice)
+            return Refused(path = path_to(mut allocator, mut trail, Seg.entry(id)), why = Why.IdTwice)
         }
         mut seen.try_push(id)
         if with_id(base, id) == none {
-            return Refused(path = name, why = Why.UnknownId)
+            return Refused(path = path_to(mut allocator, mut trail, Seg.entry(id)), why = Why.UnknownId)
         }
     }
     let mut out = json::Value.new_array(mut allocator)
     json::items(base, { item =>
         let id   = id_of(&item) orelse panic("is_keyed held every entry to have an id")
         let kept = if let part = with_id(over, id) {
-            merged(mut allocator, in_array(mut allocator, path, id), &item, &part) orelse return
+            mut trail.push(mut allocator, Seg.entry(id))
+            let inside = merged(mut allocator, mut trail, &item, &part) orelse return
+            let _ = mut trail.pop()
+            inside
         } else {
             item
         }
@@ -106,19 +132,21 @@ fn merge_array(allocator: *mut mem::Allocator, path: Str, base: *json::Value, ov
     return out
 }
 
-// The id of the entry of an array merged by id, which `place` names.
-fn entry_id(allocator: *mut mem::Allocator, place: Str, item: *json::Value) -> Str | Refused {
-    let id = json::get(item, "id") orelse return Refused(path = place, why = Why.NotKeyed)
-    return json::as_str(&id)       orelse Refused(path = fmt(mut allocator, "${place}.id"), why = Why.IdNotText)
+// The id of the entry of an array merged by id at position `index`.
+fn entry_id(allocator: *mut mem::Allocator, trail: *mut Array[Seg], index: int, item: *json::Value) -> Str | Refused {
+    let id = json::get(item, "id") orelse return Refused(path = path_to(mut allocator, mut trail, Seg.position(index)), why = Why.NotKeyed)
+    return json::as_str(&id)       orelse Refused(path = fmt(mut allocator, "${path_to(mut allocator, mut trail, Seg.position(index))}.id"), why = Why.IdNotText)
 }
 
 // That nothing in `value`, which replaces whole, repeats a key or an id: the merge does not read what it
 // replaces, but the loader would read the last of a repeat and hide the mistake.
-fn check_unique(allocator: *mut mem::Allocator, path: Str, value: *json::Value) -> Nothing | Refused {
+fn check_unique(allocator: *mut mem::Allocator, trail: *mut Array[Seg], value: *json::Value) -> Nothing | Refused {
     if json::kind(value) == json::Kind.Object {
-        repeated_keys(mut allocator, path, value) orelse return
+        repeated_keys(mut allocator, mut trail, value) orelse return
         json::members(value, { key, part =>
-            check_unique(mut allocator, in_object(mut allocator, path, key), &part) orelse return
+            mut trail.push(mut allocator, Seg.member(key))
+            check_unique(mut allocator, mut trail, &part) orelse return
+            let _ = mut trail.pop()
         })
     }
     if json::kind(value) == json::Kind.Array {
@@ -126,27 +154,28 @@ fn check_unique(allocator: *mut mem::Allocator, path: Str, value: *json::Value) 
         let mut seen = Array[Str].with_cap(mut allocator, json::len(value))
         for i in 0..json::len(value) {
             let item = json::at(value, i) orelse panic("an index below the length has an element")
-            let name = if keyed {
+            if keyed {
                 let id = id_of(&item) orelse panic("is_keyed held every entry to have an id")
                 if seen.contains(id) {
-                    return Refused(path = in_array(mut allocator, path, id), why = Why.IdTwice)
+                    return Refused(path = path_to(mut allocator, mut trail, Seg.entry(id)), why = Why.IdTwice)
                 }
                 mut seen.try_push(id)
-                in_array(mut allocator, path, id)
+                mut trail.push(mut allocator, Seg.entry(id))
             } else {
-                at_index(mut allocator, path, i)
+                mut trail.push(mut allocator, Seg.position(i))
             }
-            check_unique(mut allocator, name, &item) orelse return
+            check_unique(mut allocator, mut trail, &item) orelse return
+            let _ = mut trail.pop()
         }
     }
 }
 
-// That no key of the object at `path` is given twice.
-fn repeated_keys(allocator: *mut mem::Allocator, path: Str, object: *json::Value) -> Nothing | Refused {
+// That no key of the object at the trail is given twice.
+fn repeated_keys(allocator: *mut mem::Allocator, trail: *mut Array[Seg], object: *json::Value) -> Nothing | Refused {
     let mut seen = Array[Str].with_cap(mut allocator, json::len(object))
     json::members(object, { key, _ =>
         if seen.contains(key) {
-            return Refused(path = in_object(mut allocator, path, key), why = Why.KeyTwice)
+            return Refused(path = path_to(mut allocator, mut trail, Seg.member(key)), why = Why.KeyTwice)
         }
         mut seen.try_push(key)
     })
@@ -182,27 +211,37 @@ fn with_id(array: *json::Value, id: Str) -> ?json::Value {
     return none
 }
 
-// The path of the member `key` of the object at `path`: `a.b` for a plain name, `a["b.c"]` for any other, so a
-// key never reads as a path and an empty key never reads as the top of the document.
-fn in_object(allocator: *mut mem::Allocator, path: Str, key: Str) -> Str {
-    if not is_name(key) {
-        return quoted(mut allocator, path, key)
+// The path the trail goes by, and the path it goes by with `last` after it.
+fn path_to(allocator: *mut mem::Allocator, trail: *mut Array[Seg], last: Seg) -> Str {
+    mut trail.push(mut allocator, last)
+    let path = path_of(mut allocator, trail)
+    let _ = mut trail.pop()
+    return path
+}
+
+// The path the trail goes by, written once into one text: `a.b` for the member of a plain name, `a["b.c"]` for any other, so
+// a key never reads as a path and an empty key never reads as the top of the document, `a["ice"]` for the entry of an
+// array that has the id, `a[3]` for one with no id to name it by. Each step is written after the last and not onto a copy of
+// it, so that the text is no more than the keys and ids it is made of, each as the encoder writes it.
+fn path_of(allocator: *mut mem::Allocator, trail: *Array[Seg]) -> Str {
+    let mut path = String.with_cap(mut allocator, 64)
+    for seg in trail.slice(0, trail.len()) {
+        if seg.step as Step.{
+            Member => {
+                if is_name(seg.text) {
+                    if path.len() > 0 {
+                        mut path.push_str(mut allocator, ".")
+                    }
+                    mut path.push_str(mut allocator, seg.text)
+                } else {
+                    mut path.push_str(mut allocator, fmt(mut allocator, "[${json::encode(mut allocator, seg.text)}]"))
+                }
+            }
+            Entry => mut path.push_str(mut allocator, fmt(mut allocator, "[${json::encode(mut allocator, seg.text)}]"))
+            Index => mut path.push_str(mut allocator, fmt(mut allocator, "[${seg.index}]"))
+        }
     }
-    return if path == "" then key else fmt(mut allocator, "${path}.${key}")
-}
-
-// The path of the entry of the array at `path` that has `id`.
-fn in_array(allocator: *mut mem::Allocator, path: Str, id: Str) -> Str {
-    return quoted(mut allocator, path, id)
-}
-
-// The path of the entry at `index` of the array at `path`, for an entry with no id to name it by.
-fn at_index(allocator: *mut mem::Allocator, path: Str, index: int) -> Str {
-    return fmt(mut allocator, "${path}[${index}]")
-}
-
-fn quoted(allocator: *mut mem::Allocator, path: Str, text: Str) -> Str {
-    return fmt(mut allocator, "${path}[${json::encode(mut allocator, text)}]")
+    return path.as_str()
 }
 
 fn is_name(key: Str) -> bool {

@@ -1,3 +1,4 @@
+import "std/json"
 import "std/os"
 import "std/vecmath"
 import "content/course"
@@ -62,32 +63,33 @@ let PITCH_LIMIT = 85.0
     return fmt(mut scratch, "${name}: ${loaded.elements.len()} elements, ${loaded.markers.len()} markers, ${loaded.targets.len()} targets, ${held.text} bytes of text, took ${peak} of ${bytes(held)} estimated")
 }
 
-// A course of 32 documents, 8 of them the shipped ones, which is the most parts the root allows: of the most elements, of
-// them and the most markers, of documents filled with every other kind of record, and of dense routes; each is the most a
-// part of its kind holds, as the content's own limits make it, and all the 24 that the root has room for are added.
-#alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_the_format_allows() {
+// Samples of courses, not the largest the format allows: each is made of the 8 shipped parts and the parts of a kind added
+// to them, 24 where the root has room for that many, and what is measured of each is a peak against the estimate. A sample
+// of 2000 elements to a part, by as few records as repeats allow.
+#alloc fn test_the_estimate_holds_for_a_sample_of_24_parts_of_2000_elements() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.Elements, course::PARTS_MOST - oversize_fixture::SHIPPED, "elements"))
 }
 
-#alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_and_markers_the_format_allows() {
+// A sample of 2000 elements and 2000 markers to a part.
+#alloc fn test_the_estimate_holds_for_a_sample_of_24_parts_of_2000_elements_and_2000_markers() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.ElementsAndMarkers, course::PARTS_MOST - oversize_fixture::SHIPPED, "markers"))
 }
 
-#alloc fn test_the_estimate_holds_for_a_course_of_documents_filled_with_every_other_kind_of_record() {
+// A sample of 5 parts of documents filled to the limit with starts, materials, targets and hulls.
+#alloc fn test_the_estimate_holds_for_a_sample_of_5_parts_filled_with_records() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.Records, 5, "records"))
 }
 
-// A course of targets whose routes the checks go over the most: every one collides, goes back and forth through 64
-// waypoints, and has a hull of 128 points or a box in turn. What the checks of the routes write is charged by the legs and the
-// paths they make, and a load of these takes less than that says.
-#alloc fn test_the_estimate_holds_for_a_course_of_dense_colliding_ping_pong_routes() {
+// A sample of 3 parts of targets whose routes the checks go over a great deal: every one collides, goes back and forth
+// through 64 waypoints, and has a hull of 128 points or a box in turn.
+#alloc fn test_the_estimate_holds_for_a_sample_of_3_parts_of_dense_colliding_ping_pong_routes() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.Routes, 3, "routes"))
 }
 
-// What disproved the first estimate, which charged a document by its text: a course of the most parts, each as short as one
-// can be, has under eight kilobytes of text, and takes a buffer of the most a document may be for each document it reads,
-// which is more than 2 MB of the arena.
-#alloc fn test_the_estimate_holds_for_a_course_of_the_most_parts_each_as_short_as_one_can_be() {
+// What disproved the first estimate, which charged a document by its text: a sample of 32 parts of little text each (the
+// surfaces, and what the other parts hold of five empty arrays) has under eight kilobytes of its own, and takes a buffer of the
+// most a document may be for each document it reads, which is more than 2 MB of the arena.
+#alloc fn test_the_estimate_holds_for_a_sample_of_32_parts_of_little_text() {
     let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let folder = oversize_fixture::tiny(&mut scratch, "tiny")
@@ -312,6 +314,48 @@ struct Pair {
     panic("a surfaces document longer than a document may be was read")
 }
 
+// The merge's accounting rests on the depth the parser allows and on a byte of a string being written as six at most: a depth
+// the parser allows more of, or an encoder that writes a byte longer, would leave the charge short.
+#alloc fn test_the_merge_is_charged_for_the_depth_the_parser_allows_and_the_longest_escape() {
+    assert(MERGE_DEPTH_MOST >= json::MAX_DEPTH, "the parser allows ${json::MAX_DEPTH} levels, the charge ${MERGE_DEPTH_MOST}")
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "escape")
+    let mut allocator = mut arena.allocator()
+    let mut longest   = 0
+    for byte in 0..256 {
+        let encoded = json::encode(&mut allocator, fmt(&mut allocator, "${Str.from_bytes([u8(byte)])}"))
+        if (byte < 128) and (encoded.len() - 2 > longest) {
+            set longest = encoded.len() - 2
+        }
+    }
+    assert(longest <= MERGE_ESCAPE_MOST, "the encoder writes a byte as ${longest} bytes, more than the ${MERGE_ESCAPE_MOST} charged")
+}
+
+// An override no loader accepts, a key and an array of values each as long as a document may be (oversize_fixture::hostile),
+// laid on the shipped surfaces is refused, and what the merge took of the arena is within the estimate. A merge that writes
+// the path of each value writes a 96 KB path for each of 16000 values, 9.8 GB measured with the writer's growth, which the
+// arena here (16 GB, reserved lazily) holds so that it is the estimate that is seen to fail, and not the room.
+#alloc fn test_a_merge_of_a_key_and_an_array_as_long_as_a_document_may_be_takes_what_the_estimate_says() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let text = oversize_fixture::hostile(&mut scratch)
+    assert(text.len() <= reader::DOCUMENT_MOST, "the override is ${text.len()} bytes")
+    let file = override_fixture::written(&mut scratch, "hostile-merge", text)
+    let over = tuning_source::Override.read(&mut scratch, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    let source = tuning_source::Source(folder = "content", over = some(over), taken = none)
+    let held   = #alloc Held.in_folder(&mut scratch, "content")
+    let mut merging = #alloc mem::Arena.create(16384 * mem::MB, name = "merge")
+    let mut inside  = mut merging.allocator()
+    let _ = load_course(&mut inside, &source, PITCH_LIMIT) orelse err {
+        assert(err as documents::TooLong, "${err}")
+        let peak = merging.usage().peak
+        assert(peak <= bytes(held), "refusing the override took ${peak} bytes, more than the ${bytes(held)} the estimate says")
+        println("the merge of the hostile override took ${peak} of ${bytes(held)} estimated, ${MERGE_BYTES} of it for the merge")
+        return
+    }
+    panic("the hostile override was read")
+}
+
 // The load of a course is refused for the same parts whether the surfaces are read as they are on disk (a start) or as the
 // source keeps them, compact (`-print-tuning`), however many spaces the file has: at the part before the one that crosses
 // both load, at the one that crosses both refuse.
@@ -373,6 +417,24 @@ fn test_the_part_that_can_take_the_load_past_its_limit_is_no_more_than_the_load_
     assert(part <= LOAD_MOST, "the format's limits let a part take ${part} bytes, more than the ${LOAD_MOST} a load may take")
     assert(most_bytes("content".len()) == LOAD_MOST + part)
     println("a part that crosses takes ${part} at most, the course's share of a generation ${most_bytes("content".len())}")
+}
+
+// What the checks of the routes of a document go over, counted from the document, is within what a part may add at most
+// (Held.of_most_part), whatever the targets are: dense boxes, which leave room for the most legs, and hulls and boxes in turn.
+// What disproves the bound is a document of the most bytes whose legs, paths or corners are more than it says.
+#alloc fn test_the_routes_of_documents_of_the_most_bytes_are_within_what_a_part_may_add() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let most = Held.of_most_part("content".len())
+    for text in [oversize_fixture::boxes_text(&mut scratch), oversize_fixture::routes_text(&mut scratch, 0)] {
+        assert(text.len() <= reader::DOCUMENT_MOST, "the document is ${text.len()} bytes")
+        let part = course::Part.parse(&mut scratch, "routes.json", text) orelse err { panic("${err}") }
+        let held = Held.with(Held.empty(), part, text.len(), 0)
+        println("${held.targets} targets: ${held.route_legs} legs of ${most.route_legs}, ${held.route_paths} paths of ${most.route_paths}, ${held.route_corners} corners of ${most.route_corners}")
+        assert(held.route_legs <= most.route_legs, "${held.targets} targets make ${held.route_legs} legs, more than the ${most.route_legs} a part may")
+        assert(held.route_paths <= most.route_paths, "${held.targets} targets make ${held.route_paths} paths, more than the ${most.route_paths} a part may")
+        assert(held.route_corners <= most.route_corners, "${held.targets} targets make ${held.route_corners} corners, more than the ${most.route_corners} a part may")
+    }
 }
 
 // The rubble's rocks are laid so their highest point, as turned, stands 0.05 to 0.20 m above the ground: low

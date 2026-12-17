@@ -119,24 +119,37 @@ fn records_text(allocator: *mut mem::Allocator, number: int, repeats: int) -> St
 // A document of targets that are dense in what their routes' checks do: each collides and goes back and forth between two
 // waypoints through the most waypoints a route may have, so every leg turns the target right round, in a shape of 128
 // points or a box in turn, filled to the most a document may be.
-fn routes_text(allocator: *mut mem::Allocator, number: int) -> Str {
+pub fn routes_text(allocator: *mut mem::Allocator, number: int) -> Str {
+    return routes_of(mut allocator, number, boxes = false)
+}
+
+// A document of as many such targets as it holds, written compact: hulls and boxes in turn, or boxes alone if `boxes`, which
+// leave room for more targets and so for more legs.
+fn routes_of(allocator: *mut mem::Allocator, number: int, boxes: bool) -> Str {
     let points = hull_points(mut allocator)
-    let mut waypoints = ""
+    let mut path = String.with_cap(mut allocator, 64 * course::WAYPOINTS_MOST)
     for k in 0..course::WAYPOINTS_MOST {
-        set waypoints = fmt(mut allocator, "${waypoints}${if k == 0 then "" else ","}{\"position\": [${if (k % 2) == 0 then "0.0" else "10.0"}, 5.0, 300.0], \"speed\": 1.0}")
+        mut path.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"position\":[${if (k % 2) == 0 then "0" else "10"},5,300],\"speed\":1}"))
     }
+    let waypoints = path.as_str()
     let mut targets = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
     let mut k       = 0
-    while (targets.len() + 8192) < (reader::DOCUMENT_MOST - TAIL) {
-        let shape = if (k % 2) == 0 {
-            fmt(mut allocator, "{\"kind\": \"hull\", \"points\": [${points}]}")
-        } else {
-            "{\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}"
-        }
-        mut targets.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\": \"r${number}_${k}\", \"material\": \"concrete\", \"shape\": ${shape}, \"mode\": \"pingpong\", \"collides\": true, \"waypoints\": [${waypoints}]}"))
+    let box  = "{\"kind\":\"box\",\"half_extents\":[0.5,0.5,0.5]}"
+    let hull = fmt(mut allocator, "{\"kind\":\"hull\",\"points\":[${points}]}")
+    loop {
+        let shape  = if boxes or ((k % 2) == 1) then box else hull
+        let target = fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\":\"r${number}_${k}\",\"material\":\"concrete\",\"shape\":${shape},\"mode\":\"pingpong\",\"collides\":true,\"waypoints\":[${waypoints}]}")
+        if (targets.len() + target.len() + TAIL) > reader::DOCUMENT_MOST then break
+        mut targets.push_str(mut allocator, target)
         set k += 1
     }
-    return fmt(mut allocator, "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": [${targets.as_str()}]}\n")
+    return fmt(mut allocator, "{\"materials\":[],\"elements\":[],\"markers\":[],\"starts\":[],\"targets\":[${targets.as_str()}]}\n")
+}
+
+// A document of as many boxes that collide and go back and forth through the most waypoints as it holds, which is the most
+// legs a document of the most bytes can make.
+pub fn boxes_text(allocator: *mut mem::Allocator) -> Str {
+    return routes_of(mut allocator, 0, boxes = true)
 }
 
 // A document of one such target, a hull or a box: what the checks of one route take, alone.
@@ -206,6 +219,28 @@ pub fn escaped(allocator: *mut mem::Allocator, folder: Str) {
     override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"starts\": []", fmt(mut allocator, "\"starts\": [${starts.as_str()}]"))
 }
 
+// The text of an override of the surfaces that no loader accepts and that fits a document: one start, whose one key is
+// 16000 backspaces written as `\b` and whose value is an array of 16000 zeros. A merge that writes the path of every value
+// writes this key, 96000 bytes once quoted, for each zero, and an arena of a few gigabytes does not hold them.
+pub fn hostile(allocator: *mut mem::Allocator) -> Str {
+    let mut key = "\\b"
+    for _ in 0..3 {
+        set key = fmt(mut allocator, "${key}${key}${key}${key}${key}")
+    }
+    let mut keys = ""
+    for _ in 0..HOSTILE_KEY_LENGTH / 250 {
+        set keys = fmt(mut allocator, "${keys}${key}${key}")
+    }
+    let mut zeros = String.with_cap(mut allocator, 2 * HOSTILE_ZEROS)
+    for k in 0..HOSTILE_ZEROS {
+        mut zeros.push_str(mut allocator, if k == 0 then "0" else ",0")
+    }
+    return fmt(mut allocator, "{\"course/surfaces.json\":{\"starts\":[{\"${keys}\":[${zeros.as_str()}]}]}}")
+}
+
+let HOSTILE_KEY_LENGTH = 16000
+let HOSTILE_ZEROS      = 16000
+
 // The surfaces of `folder` with spaces laid in, so the text of the document is much longer than what it says.
 pub fn padded(allocator: *mut mem::Allocator, folder: Str) {
     let mut spaces = " "
@@ -215,9 +250,9 @@ pub fn padded(allocator: *mut mem::Allocator, folder: Str) {
     override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"materials\": [", fmt(mut allocator, "\"materials\":${spaces}["))
 }
 
-// A folder holding the shipped content whose course names only the most parts its root may, each as short as a part may be:
-// the surfaces, one with a start, and the rest of the five empty arrays alone. The text is under four kilobytes, and every
-// document is read into a buffer of the most a document may be. The caller removes the folder with `os::remove_all`.
+// A folder holding the shipped content whose course names the parts its root may hold, each of little text: the surfaces
+// (kept as they are), one with a start, and the rest of the five empty arrays alone. The text is under eight kilobytes, and
+// every document is read into a buffer of the most a document may be. The caller removes the folder with `os::remove_all`.
 pub fn tiny(allocator: *mut mem::Allocator, name: Str) -> Str {
     let folder = override_fixture::copied(mut allocator, name)
     for shipped in ["road.json", "handling.json", "jumps.json", "rough.json", "grades.json", "rollover.json", "arena.json"] {

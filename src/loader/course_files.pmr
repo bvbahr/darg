@@ -96,14 +96,28 @@ let PATH_BYTES = 4 * ((10 + 2 + 10) + ALIGN_MOST)
 let WAYPOINT_TEXT_LEAST = 31
 let POINT_TEXT_LEAST    = 8
 
-// What the override's merge of one document takes beyond the parses the text is charged: the document it makes is written
-// as text before it is held to the length of a document, and each value of the base and of the override has its path
-// written. A value takes two bytes of text at least, so a document of the most bytes holds half as many values; its
-// encoding takes at most 24 bytes a value (a number's, a string's byte takes six), written by fmt, which doubles; and a path
-// in the surfaces, which have no value deeper than their entries' fields, is at most the longest of those.
-let MERGED_TEXT_MOST   = 24 * 2 * reader::DOCUMENT_MOST
-let MERGE_PATH_LONGEST = 80
-let MERGE_BYTES = (4 * MERGED_TEXT_MOST) + (2 * 2 * (reader::DOCUMENT_MOST / 2) * 4 * (MERGE_PATH_LONGEST + ALIGN_MOST))
+// What the override's merge of one document takes beyond the parses the text is charged, from the bytes it is given: the base
+// and the override are each at most a document, and the merge allocates
+// - the document it makes, written as text before it is held to the length of a document: a byte of a string is written
+//   as at most MERGE_ESCAPE_MOST bytes, any other byte (a number's token, whatever its length) as itself or not at all, so
+//   the text is at most that many times the bytes of both, and fmt, which grows a writer to twice what it holds and what
+//   comes, keeps up to four times it;
+// - the tree it makes, a container to each one of the base's and each one's members grown by doubling, which is no more than
+//   twice a parse of the base and of the override, as the parse is charged by the byte;
+// - the arrays that check a key or an id is not given twice, at most two entries a value (a value takes two bytes of text at
+//   least, so the two documents hold at most as many values as a document has bytes);
+// - the trail of the path it is at, a step to a level of nesting, at most the depth the parser allows;
+// - on a refusal, the path written once: its keys and ids, each as the encoder writes them, held a few times over by the
+//   encoder's text, the step's, and the path's own growth.
+let MERGE_ESCAPE_MOST = 6
+let MERGE_DEPTH_MOST  = 512
+let MERGE_STEP_BYTES  = 4 * #sizeof(Str)
+let MERGED_TEXT_MOST  = MERGE_ESCAPE_MOST * 2 * reader::DOCUMENT_MOST
+let MERGE_TREE        = 2 * 2 * reader::DOCUMENT_MOST * reader::READ_PER_BYTE
+let MERGE_SEEN        = 2 * reader::DOCUMENT_MOST * #sizeof(Str)
+let MERGE_TRAIL       = 2 * MERGE_DEPTH_MOST * MERGE_STEP_BYTES
+let MERGE_PATH        = 8 * ((MERGE_ESCAPE_MOST * reader::DOCUMENT_MOST) + (MERGE_DEPTH_MOST * 32))
+let MERGE_BYTES       = (4 * MERGED_TEXT_MOST) + MERGE_TREE + MERGE_SEEN + MERGE_TRAIL + MERGE_PATH
 
 // What the load keeps of the assembly, whatever the parts hold: the arrays of the course it starts as and the maps that
 // check its ids, all of them grown from the capacities assemble gives them (content/course/assemble.pmr), which a part that
@@ -113,10 +127,10 @@ let ASSEMBLED_BYTES = (4 * ((8 * #sizeof(course::Material)) + (256 * #sizeof(cou
 // What a body's check takes beside it: the corners of its shape, a copy of its points, as an array grown from eight points.
 let CORNERS_BYTES = 4 * ((8 * 3 * #sizeof(f32)) + ALIGN_MOST)
 
-// The text of the document `file` as the load charges it. A document the override rewrites is read and re-encoded by the
-// tuning source, which `-print-tuning` does and a start without an override does not, so the surfaces are charged as a document
-// of the most bytes, as the text, base, merge and merged text of one each: the load of a course is then refused for the same
-// documents whatever way the source holds them.
+// The text of the document `file` as the load charges it. The document an override rewrites is read, parsed, merged and the
+// merged text parsed again, whatever the file's length, so the surfaces are charged as a document of the most bytes: the load
+// of a course is then refused for the same parts whether or not an override is laid on it, and a print of the tuning, which
+// hands over the text that is in effect, is refused where a start is.
 fn charged_text(file: Str, text: int) -> int {
     if file == SURFACES_PART then return reader::DOCUMENT_MOST + 1
     return text
@@ -244,13 +258,20 @@ fn route_bytes(held: Held) -> int {
 
 // What one part may add at most, by the format's own limits, in a content folder `folder_len` bytes long: a document of the
 // most bytes, under the longest name a root can hold, and of every kind of record the most a part may have, every target
-// with the most waypoints. The checks of the routes are bounded by the text: a target takes the most waypoints and the most
-// points of a hull at least as much text as they need, so a document holds that many targets at most, each with
-// routes of the most legs, every point swept by every turn.
+// with the most waypoints. The checks of the routes are bounded by the text alone, whatever the targets are:
+// - a waypoint takes WAYPOINT_TEXT_LEAST bytes, so a document holds at most W = D / WAYPOINT_TEXT_LEAST of them, and its
+//   routes at most 2W legs and as many turns; each leg is faced twice, so 2 paths a leg; and a box's corners are written
+//   for each of those faces and for each turn, 3 sets a leg;
+// - a target of w waypoints and p points swept (a hull's, 8 for a box) takes at least WAYPOINT_TEXT_LEAST w and, for a hull,
+//   POINT_TEXT_LEAST p bytes of text, and writes at most 2 w p paths for sweeping. w p / (31 w + 8 p) grows with w and with
+//   p, so for w at most WAYPOINTS_MOST and p at most HULL_POINTS_MOST it is at most that of both at their most, and the sum
+//   over the targets of the document, whatever each w and p, is at most that ratio of the bytes of the text, which the
+//   division, rounded up, takes: no target need be whole, nor any rounding be lost.
 pub fn Held.of_most_part(folder_len: int) -> Held {
-    let most    = course::MAX_ELEMENTS
-    let legs    = 2 * course::WAYPOINTS_MOST
-    let targets = reader::DOCUMENT_MOST / ((course::WAYPOINTS_MOST * WAYPOINT_TEXT_LEAST) + (course::HULL_POINTS_MOST * POINT_TEXT_LEAST))
+    let most  = course::MAX_ELEMENTS
+    let legs  = 2 * (reader::DOCUMENT_MOST / WAYPOINT_TEXT_LEAST)
+    let dense = (course::WAYPOINTS_MOST * WAYPOINT_TEXT_LEAST) + (course::HULL_POINTS_MOST * POINT_TEXT_LEAST)
+    let swept = ((2 * course::WAYPOINTS_MOST * course::HULL_POINTS_MOST * reader::DOCUMENT_MOST) + dense - 1) / dense
     return Held(
         parts         = 1,
         text          = reader::DOCUMENT_MOST + 1,
@@ -261,9 +282,9 @@ pub fn Held.of_most_part(folder_len: int) -> Held {
         starts        = most,
         targets       = most,
         waypoints     = most * course::WAYPOINTS_MOST,
-        route_legs    = targets * legs,
-        route_paths   = targets * ((2 * legs) + (legs * course::HULL_POINTS_MOST)),
-        route_corners = (reader::DOCUMENT_MOST / (course::WAYPOINTS_MOST * WAYPOINT_TEXT_LEAST)) * 3 * legs,
+        route_legs    = legs,
+        route_paths   = (2 * legs) + swept,
+        route_corners = 3 * legs,
     )
 }
 
