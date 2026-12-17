@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -47,17 +48,44 @@ GRID_COLUMN_ROWS = 240  # and those a column is read from: lines that run nearly
 START_LINE = re.compile(r"^GL_VERSION (.+); framebuffer encoding (\w+)$", re.MULTILINE)
 
 
+# Runs its arguments and writes their exit status to the file named first. xvfb-run's EXIT trap replaces the program's exit
+# status with 5 when it cannot remove its temporary directory (seen on CI, which failed "exited 5, not 3"), so the status
+# is read from the file and not from xvfb-run.
+STATUS_WRAPPER = '''status="$1"; shift; "$@"; echo "$?" > "$status"'''
+
+
 def run(program, *arguments):
-    """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned."""
-    result = subprocess.run(
-        ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", str(OUT / "bin" / program), *arguments],
-        env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned, with the
+    program's own exit status as the return code, whatever xvfb-run exits with. When the program never recorded one (Xvfb
+    did not start), xvfb-run's own failure stands, and a zero from it is no success."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SHOTS) as scratch:
+        status_file = Path(scratch) / "status"
+        result = subprocess.run(
+            [
+                "xvfb-run",
+                "--auto-servernum",
+                "--server-args=-screen 0 1280x720x24",
+                "sh",
+                "-c",
+                STATUS_WRAPPER,
+                "sh",
+                str(status_file),
+                str(OUT / "bin" / program),
+                *arguments,
+            ],
+            env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        recorded = status_file.read_text().strip() if status_file.exists() else ""
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
+    if recorded.isdigit():
+        result.returncode = int(recorded)
+    elif result.returncode == 0:
+        result.returncode = 1
     return result
 
 
