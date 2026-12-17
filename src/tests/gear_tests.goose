@@ -66,7 +66,7 @@ fn tick(s: scenario::Scenario, throttle: f32) -> Tick {
         all += c.final_drive * wheels[i].spin_speed;
         if wheels[i].grounded { ground += c.final_drive * wheels[i].spin_speed; grounded++; }
     }
-    return Tick { z: physics::transform(s.car.chassis).p.z, speed: scenario::planar_speed(s), rolled: tread / driven as f32, output: if grounded > 0 { ground / grounded as f32 } else { all / driven as f32 }, gear: car::gear(s.car), shift: car::shift_left(s.car), hold: s.car.box.downshift_hold,
+    return Tick { z: physics::transform(s.car.chassis).p.z, speed: scenario::planar_speed(s), rolled: tread / driven, output: if grounded > 0 { ground / grounded } else { all / driven }, gear: car::gear(s.car), shift: car::shift_left(s.car), hold: s.car.box.downshift_hold,
                   shaft: s.car.delivered.shaft, revs: s.car.box.revs, throttle: throttle, inhibited: car::inhibited(s.car) };
 }
 
@@ -108,7 +108,7 @@ fn count_down(changes: Change[:]) -> i64 {
 fn engaged_share(ticks: Tick[:]) -> f32 {
     var closed = 0;
     for k in 1..ticks.len { if ticks[k].shift == 0.0 { closed++; } }
-    return closed as f32 / (ticks.len - 1) as f32;
+    return closed / (ticks.len - 1);
 }
 
 fn dry() -> scenario::Config {
@@ -198,7 +198,7 @@ fn opens_the_clutch_for_the_typed_time(r: rig::Rig, on: Tick[:], off: Tick[:]) {
     for c in made {
         var open = 0;
         while c.step + open < on.len && on[c.step + open].shift > 0.0 { open++; }
-        worst_open = max(worst_open, abs(open as f32 - steps));
+        worst_open = max(worst_open, abs(open - steps));
     }
     for t in on {
         guard t.shift > 0.0 else { continue; }
@@ -477,7 +477,7 @@ fn kicks_down_after_a_partial_throttle_upshift(r: rig::Rig, throttle: f32) {
     harness::check(str("G2 g: no downshift while the hold runs (", name, ")"), early == 0);
     if throttle < 0.25 {
         guard first_down >= 0 else { harness::check(str("G2 g: the kickdown is made (", name, ")"), false); return; }
-        harness::measure(str("G2 g: the kickdown comes after the upshift, s (", name, ")"), (first_down - made[0].step) as f32 * STEP);
+        harness::measure(str("G2 g: the kickdown comes after the upshift, s (", name, ")"), (first_down - made[0].step) * STEP);
         harness::check(str("G2 g: the kickdown 2 to 1 is made on the first step the hold is over (", name, ")"),
                        ticks[first_down - 1].hold > 0.0 && ticks[first_down].hold == 0.0 && ticks[first_down].gear == 0);
     } else {
@@ -506,12 +506,12 @@ fn returns_to_first_on_dry_after_ice(r: rig::Rig, name: const u8[:]) {
     var back = -1;
     for k in dry_at..ticks.len { if back < 0 && ticks[k].gear == 0 { back = k; } }
     harness::measure("G2 g: the highest gear reached on the ice, 0 is 1st", climbed as f32);
-    harness::measure("G2 g: the seconds the car is on the ice", dry_at as f32 * STEP);
-    harness::measure(str("G2 g: the seconds from all wheels on dry to 1st (", name, ")"), if back >= 0 { (back - dry_at) as f32 * STEP } else { INF });
+    harness::measure("G2 g: the seconds the car is on the ice", dry_at * STEP);
+    harness::measure(str("G2 g: the seconds from all wheels on dry to 1st (", name, ")"), if back >= 0 { (back - dry_at) * STEP } else { INF });
     harness::check(str("G2 g: the box climbs to 4th at least on the ice (", name, ")"), climbed >= ICE_FULL_GEAR);
     // With the clutch open for each downshift after the first, the others take the shift time each more.
-    let allowed = DRY_RETURN_SECONDS + (climbed - 1) as f32 * r.drive.shift_seconds;
-    harness::check(str("G2 g: and is in 1st within 1.5 s of the wheels all on dry, and the shifts' own time (", name, ")"), back >= 0 && (back - dry_at) as f32 * STEP <= allowed);
+    let allowed = DRY_RETURN_SECONDS + (climbed - 1) * r.drive.shift_seconds;
+    harness::check(str("G2 g: and is in 1st within 1.5 s of the wheels all on dry, and the shifts' own time (", name, ")"), back >= 0 && (back - dry_at) * STEP <= allowed);
     harness::check(str("G2 g: and accelerates on the dry (", name, ")"), ticks[ticks.len - 1].speed > ticks[dry_at].speed + 3.0);
 }
 
@@ -525,7 +525,7 @@ fn restarts_in_fifth(r: rig::Rig) {
     let ticks = record(s, [scenario::Key { at: 0.0, controls: FULL }], 8.0, -1.0);
     let made = changes(ticks);
     guard made.len >= 1 else { harness::check("G2 g: the restart in 5th downshifts", false); return; }
-    harness::measure("G2 g: the first downshift of the restart in 5th, s", made[0].step as f32 * STEP);
+    harness::measure("G2 g: the first downshift of the restart in 5th, s", made[0].step * STEP);
     harness::check("G2 g: the restart holds 5th until the hold is over, then takes 4th on the first step it is",
                    made[0].from == 4 && made[0].to == 3 && ticks[made[0].step - 1].hold > 0.0 && ticks[made[0].step].hold == 0.0);
     var down = made.len >= 4;
@@ -546,14 +546,14 @@ fn recovers_on_split_grip(r: rig::Rig) {
     let made = changes(ticks);
     guard made.len >= 1 else { harness::check("G2 g: the split-grip restart in 5th downshifts", false); return; }
     let expected = r.anti_hunting.post_upshift_hold_s + r.anti_hunting.wheelspin_inhibit_max_s;
-    harness::measure("G2 g: split grip, the first downshift, s", made[0].step as f32 * STEP);
+    harness::measure("G2 g: split grip, the first downshift, s", made[0].step * STEP);
     harness::check("G2 g: split grip, 5th to 4th on the first step after the hold and the longest wheelspin veto",
-                   made[0].from == 4 && made[0].to == 3 && abs(made[0].step as f32 * STEP - expected) <= 2.0 * STEP);
+                   made[0].from == 4 && made[0].to == 3 && abs(made[0].step * STEP - expected) <= 2.0 * STEP);
 }
 
 // The time the run takes to first reach `speed`, from its records.
 fn time_to(ticks: Tick[:], speed: f32) -> f32 {
-    for k in ticks.len { if ticks[k].speed >= speed { return k as f32 * STEP; } }
+    for k in ticks.len { if ticks[k].speed >= speed { return k * STEP; } }
     return INF;
 }
 
