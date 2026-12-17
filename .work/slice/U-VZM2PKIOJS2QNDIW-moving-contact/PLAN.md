@@ -3,15 +3,15 @@
 ## Steps
 One rule for entering execute: the unit moves to execute only when the independent review of this design is through and the owner has answered questions 1, 2, 3 and 5 in DESIGN.md. No PR starts before then, and once in execute each PR starts when the PRs it follows have merged (DESIGN.md, Pull requests, the dependency graph). Question 4 is asked after the windowed drive.
 
-- [x] The Goose probe's P2a fixtures (its source and run40's output) copied into goose-probe/, while the other agent's scratch still holds them.
+- [x] The Goose probe's fixtures copied into goose-probe/ while the other agent's scratch still holds them: P2a's (the probe's source and run40's output) and the Box3D fix's (its two C fixtures).
 - [ ] Review of this design, plan and the owner questions, independent of their author.
 - [ ] Questions 1, 2, 3 and 5 on a dert sheet; each answer recorded as a decision, or as the revision of the record it touches (D-X6QECLN7S6XDHDR5 under question 1's option (a) or (b); D-7AZD5LKLIELXLCGC under question 5's option (a)).
 - [ ] Tell the S5a designer that this design is answered, with where per-car state lives (DESIGN.md, More than one vehicle), so that S5a's differential measurement can start (milestone PLAN, Wave C).
 - [ ] Move to execute.
-- [ ] PR 1: the Box3D fix, a change of its own, with its tests through the binding; it merges before either lane starts.
-- [ ] PR 4: the gauges, the 107 fixtures as a C3 test source, property, subdivision and reversal tests, C4's hidden-overlap fixture; goose-probe/ deleted (after 1).
+- [ ] PR 1: the Box3D fix, a change of its own, with its tests through the binding, made from goose-probe/'s two C fixtures, which it then deletes; it merges before either lane starts.
+- [ ] PR 4: the gauges, the 107 fixtures as a C3 test source, property, subdivision and reversal tests, C4's hidden-overlap fixture; the rest of goose-probe/ deleted (after 1).
 - [ ] PR 2: vehicles in the simulation, body identity, the world's reset of every vehicle (after 1).
-- [ ] PR 3: the contact configuration, the hull's refusals, the crossing's cost baseline (after 2).
+- [ ] PR 3: the contact configuration, the hull's refusals, the crossing's cost baseline, the bullet's effect on a colliding target shown before and after (after 2).
 - [ ] PR 5: the prop gates and their baselines (after 3 and 4).
 - [ ] PR 6: the pair gates and the cost baselines (after 3 and 4).
 - [ ] PR 7: the rival, its tuning, script, driver, the reset-pose tests and Y1 with its baseline (after 3).
@@ -36,7 +36,7 @@ None: each PR is a step of this slice, tracked here.
 - Criterion 10: each PR's review and CI run linked in Evidence; the learning recorded at finalize.
 
 ## Risks
-- **Question 1 unanswered or answered (c)**: nothing but the pure gauges (PR 4) can start, and the slice stays open.
+- **Question 1 unanswered or answered (c)**: the unit does not enter execute, or under (c) PR 1 cannot merge; since every PR follows PR 1, nothing starts and the slice stays open.
 - **A gate failing on this line** at G5c's threshold (C4's thin margins in sustained contact, P2a's floor, C7 at this line's grip): shown with the run and put to the owner; the gate does not move.
 - **Wave C overlap**: S5a and S5b change the car's drivetrain and src/sim/sim.c3 while PR 2 turns `Sim.car` into a list. The rebase rule and per-car state in `car::Car` keep it to a merge, not a redesign.
 - **PR 8 waits on S5a's differential** and Y1's rerun on it, so S5c closes after S5a.
