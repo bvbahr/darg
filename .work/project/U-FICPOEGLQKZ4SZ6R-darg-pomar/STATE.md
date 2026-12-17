@@ -111,3 +111,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged #109 (spring-force), corrected L-RMADK4UZQE2FMWVR, recorded B-BAZXHK3MFCVYBWE5, closed U-E5YPXF3X2G45HWXQ; gate-flakes round-2 fixes under way
 - 2026-12-17 drive: opened U-OXZ3Z4TPPZOLRQUF (anchor-traction) from B-RQXNALUINBUGZYJY in the slot spring-force freed
 - 2026-12-17 drive: gate-flakes merged as #112 and closed (timing tests run apart; checks print why they fail)
+- 2026-12-17 drive: anchor-traction merged (#113) and closed; w-on-4x4 planned (6 tasks), plan under astra review
