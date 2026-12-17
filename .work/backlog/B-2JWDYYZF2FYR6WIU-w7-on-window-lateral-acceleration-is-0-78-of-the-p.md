@@ -12,3 +12,4 @@ The on-window mean is within [0.8, 1.2] on the box car, or the owner restates th
 
 ## Notes
 W7's on-window lateral acceleration is 0.782 of the patch's limit on the box car (DESIGN's [0.8, 1.2]); placing the patch differently gave 0.780 to 0.801. The test pins it as a known failure and fails if the figure stops failing; no remedy is known. W5.3 also misses, by another measure (L-RGJ7VACAYVPQBW65).
+- drive 2026-12-17: skipped; the owner must say whether the box car's tyre or the W7 bound moves (its Why)
