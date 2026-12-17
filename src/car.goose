@@ -280,7 +280,7 @@ fn plan(car: Car&, c: Controls, dt: f32) -> wheel::Command[rig::CORNERS] {
     let throttle = driven_throttle(c);
     let free = free_inertia(car.rig);
     gearbox::advance(car.box, car.rig.drive, car.rig.anti_hunting, throttle, road_of(car, spin, free), dt);
-    let drive = driveline(car, shaft_torque(car, throttle, free, dt), dt, spin);
+    let drive = driveline(car, shaft_torque(car, gearbox::directed(car.box, throttle), free, dt), dt, spin);
     let left, right = rig::steering_angles(car.rig, c.steer);
     var commands = [wheel::FREE; rig::CORNERS];
     for i in rig::CORNERS {

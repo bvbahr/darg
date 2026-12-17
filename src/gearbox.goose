@@ -23,7 +23,8 @@ struct Gearbox {
     gear: i64,
     // The seconds the clutch stays open for a shift in progress, 0 with it closed.
     shift_left: f32,
-    // While set the gear is held and no shift starts, the over-rev guard's included; one in progress ends.
+    // While set the gear, a shift in progress, the timers and the direction are held as they were and no shift
+    // starts, the over-rev guard's included (`advance`).
     inhibit: bool,
     // The seconds of engaged drive left before a downshift under throttle may follow an upshift.
     downshift_hold: f32,
@@ -57,6 +58,14 @@ fn open(box: Gearbox) -> bool {
     return box.shift_left > 0.0;
 }
 
+// The throttle the drive can act on: `throttle` where it points the way the held gear drives (negative for
+// reverse), none where it points the other. A box that is free selects the gear for the sign (`advance`), so it
+// gives `throttle` back; an inhibited one cannot, and a throttle against its frozen gear must not drive the
+// wheels backwards through it.
+fn directed(box: Gearbox, throttle: f32) -> f32 {
+    return if (box.gear == REVERSE) == (throttle <= 0.0) { throttle } else { 0.0 };
+}
+
 // Takes the box through one step of `dt` seconds under `throttle` (negative for reverse, held to 0 under a
 // brake by the caller): the timers move on, the rule runs where the clutch is closed, and the revs of the step
 // are kept. The precedence when they disagree: an inhibit holds everything, the gear, a shift in progress, the
@@ -64,7 +73,7 @@ fn open(box: Gearbox) -> bool {
 // then the guards veto any downshift they forbid; then the rule moves one gear.
 fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle: f32, road: Road, dt: f32) {
     guard !box.inhibit else {
-        box.revs = if open(box) { engine::free_revs(d, throttle) } else { engine::coupled_revs(d, ratio_of(d, box.gear), road.shaft, throttle) };
+        keep_revs(box, d, directed(box, throttle), road);
         return;
     }
     if throttle < 0.0 {
@@ -79,7 +88,12 @@ fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle:
     } else {
         box.downshift_hold = max(0.0, box.downshift_hold - dt);
     }
-    if box.shift_left <= 0.0 && !box.inhibit && box.gear != REVERSE { shift(box, d, hunting, throttle, road, dt); }
+    if box.shift_left <= 0.0 && box.gear != REVERSE { shift(box, d, hunting, throttle, road, dt); }
+    keep_revs(box, d, throttle, road);
+}
+
+// Keeps the engine's revs for the display: free while the clutch is open, the wheels' through the gear otherwise.
+fn keep_revs(box: Gearbox&, d: rig::Drive, throttle: f32, road: Road) {
     box.revs = if open(box) { engine::free_revs(d, throttle) } else { engine::coupled_revs(d, ratio_of(d, box.gear), road.shaft, throttle) };
 }
 

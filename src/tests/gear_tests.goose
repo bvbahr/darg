@@ -140,6 +140,7 @@ fn run() {
     opens_the_clutch_for_the_typed_time(r, on, off);
     holds_the_gear_when_inhibited(launch(r, INHIBIT_AT), on, "a launch");
     freezes_a_shift_in_progress_when_inhibited(r);
+    drives_the_frozen_gears_direction_when_inhibited(r);
     coasts_in_its_gear(r);
     stops_in_a_legal_gear("asphalt_dry");
     stops_in_a_legal_gear("asphalt_wet");
@@ -260,6 +261,33 @@ fn freezes_a_shift_in_progress_when_inhibited(r: rig::Rig) {
     harness::measure("G2 f: the seconds the open shift had left when the inhibit was set", ticks[set_at].shift);
     harness::check("G2 f: an inhibit set in an open shift freezes the gear, the time the clutch has left and the hold", ticks[set_at].shift > 0.0 && frozen);
     harness::check("G2 f: and the clutch stays open with no torque on the shaft", dead);
+}
+
+// G2 (f): an inhibited box with the clutch closed drives the way its frozen gear does and no other: a throttle against
+// the gear gives the shaft none (and the wheels no torque the wrong way), a throttle along it the gear's own drive,
+// in 1st and in reverse alike.
+fn drives_the_frozen_gears_direction_when_inhibited(r: rig::Rig) {
+    let gears:     i64[2] = [0, gearbox::REVERSE];
+    let throttles: f32[2] = [1.0, -1.0];
+    for gear in gears {
+        for throttle in throttles {
+            var s = scenario::at_rest(r, dry());
+            defer scenario::destroy(s);
+            s.car.box.gear = gear;
+            car::set_inhibit(s.car, true);
+            let controls = car::Controls { throttle: throttle, brake: 0.0, handbrake: 0.0, steer: 0.0 };
+            var shaft: f32 = 0.0;
+            for _ in 0..20 {
+                scenario::step(s, controls);
+                shaft = s.car.delivered.shaft;
+            }
+            let along = (gear == gearbox::REVERSE) == (throttle < 0.0);
+            let label = str("the inhibited box in ", if gear == 0 { "1st" } else { "reverse" }, " under throttle ", throttle);
+            harness::check(str("G2 f: ", label, " keeps its gear"), car::gear(s.car) == gear);
+            harness::check(str("G2 f: ", label, if along { " drives the gear's way" } else { " gives the shaft none" }),
+                           if along { shaft * throttle > 100.0 } else { abs(shaft) < 0.001 });
+        }
+    }
 }
 
 // How long a launch runs for its first shift to be held open: the 1st to 2nd upshift is at about 3.5 s.
