@@ -50,12 +50,12 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: a driven round wheel's steady slip is the contact's geometry, not a force: the motor torque and the ground's push are nil while the spin leads the road by the wheel's radius over the contact's lever (the radius less half the hub's sink), and the sink falls with the step rate (30 m/s: 58.6, 21.2, 7.0 mm at 60, 120, 240 Hz), not with the sub-steps, the push-out speed or the tyre grip (refs: physics/wheel_contact_test.pmr#attribute_settings)
-- [ ] learning: at equal solver passes per second a finer step beats more sub-steps for a rolling wheel: 240 Hz x 1, 120 Hz x 2 and 60 Hz x 4 slip 0.69, 2.71 and 8.54 % at 30 m/s (refs: physics/wheel_contact_test.pmr#matched)
-- [ ] learning: Box3D holds the soft contact's hertz under 0.125 over the sub-step, so the shipped 30 Hz is the cap at 60 Hz x 4 and stiffer contact needs more sub-steps first; the joint's spin torque read closes the wheel's spin balance at one sub-step only (refs: physics/wheel_contact_test.pmr#Setting)
-- [ ] backlog: the cylinder hull's driven rows spend 5 to 308 N m of motor torque with a nil push: a rolling resistance of the facets (or of the hull's load lever), not attributed
-- [ ] backlog: whether the vehicle's wheel (a sphere) at 60 Hz x 4 should run a finer step or read speed from the chassis follows from the slip at its speed (0.7, 3.2, 8.5 % at 5, 15, 30 m/s); a choice for the lead and the owner
-- [ ] process: a heredoc python edit slipped in against the no-code-edit rule once; Edit calls are cheap enough for every change
+- [x] learning → L-DLDEIM7MAO5ODURB: a driven round wheel's steady slip is the contact's geometry, not a force: the motor torque and the ground's push are nil while the spin leads the road by the wheel's radius over the contact's lever (the radius less half the hub's sink), and the sink falls with the step rate (30 m/s: 58.6, 21.2, 7.0 mm at 60, 120, 240 Hz), not with the sub-steps, the push-out speed or the tyre grip (refs: physics/wheel_contact_test.pmr#attribute_settings)
+- [x] learning → L-EZFAR6PEO62KH4QC: at equal solver passes per second a finer step beats more sub-steps for a rolling wheel: 240 Hz x 1, 120 Hz x 2 and 60 Hz x 4 slip 0.69, 2.71 and 8.54 % at 30 m/s (refs: physics/wheel_contact_test.pmr#matched)
+- [x] learning → L-EZFAR6PEO62KH4QC (the hertz cap) and L-LUF3R5PPTPT5MJT3 (the torque read): Box3D holds the soft contact's hertz under 0.125 over the sub-step, so the shipped 30 Hz is the cap at 60 Hz x 4 and stiffer contact needs more sub-steps first; the joint's spin torque read closes the wheel's spin balance at one sub-step only (refs: physics/wheel_contact_test.pmr#Setting)
+- [x] backlog → B-6Z2TM5YORVPQKZOX: the cylinder hull's driven rows spend 5 to 308 N m of motor torque with a nil push: a rolling resistance of the facets (or of the hull's load lever), not attributed
+- [x] dropped (the shipped vehicle runs 240 Hz x 8, content/tuning.json and world_settings.json, where the slip is under 1 % at 30 m/s; 60 Hz x 4 is the rig's default only, so there is no choice to make): whether the vehicle's wheel (a sphere) at 60 Hz x 4 should run a finer step or read speed from the chassis follows from the slip at its speed (0.7, 3.2, 8.5 % at 5, 15, 30 m/s); a choice for the lead and the owner
+- [x] dropped (the rule is already in every brief; the lead repeats it in follow-ups): a heredoc python edit slipped in against the no-code-edit rule once; Edit calls are cheap enough for every change
 
 ## Log
 - 2026-12-17 initialized
