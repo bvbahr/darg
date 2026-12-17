@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -143,6 +143,7 @@ Full: `mise run box3d-test`, `mise run test`, `mise run check`, `mise run fmt`: 
 
 Capsule and sphere share the model's 0.9 u and the anchor's 1.75 u; the capsule's budget before this round, 8 u, omitted the translation (1.375 u) and the weight sum (0.375 u): 9.425 u.
 - astra review over four rounds: r1 exact capsule geometry, rounding over Box3D's real operations, sink-only traction; r2 sphere path budget; r3 GJK simplex assumption made an asserted precondition (tilt, sink, axle ceilings), normalisation count; r4 ready to merge (comment total aligned by the lead)
+- merged as #116, CI green in 6m9s; local gate on the merged tree: check 0, test 1009/0, box3d-test 118/0
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -151,13 +152,14 @@ Capsule and sphere share the model's 0.9 u and the anchor's 1.75 u; the capsule'
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning (correctness, test rig): a window mean summed in f32 over thousands of near-equal steps drifts by up to 2^-24 times the sum (1e-4 m for a 0.37 m lever over 4800 steps), rounding the same way each time (the 0.14 mm largest departure observed against the former, never derived 1 mm allowance); the other Balance sums (implied, thrust, manifold, torque) are still f32. refs: physics/wheel_contact_test.pmr#add_balance
-- [ ] learning (correctness, Box3D): a capsule wheel's contact point is its axis end less the midpoint depth along the vertical (convex_manifold.c, hull-face-and-capsule), so its lever is exactly `R - (sink + x tilt) / 2`, x the end's offset along the axle (+-W/2): the rig's capsule axle tilts 0.7 to 7.4 mrad, up to 9.5 um in the lever; no second-order term when the ends, not the projected anchors, are used. Box3D's recycle keeps the anchors while the relative pose moves under 10 linear slops (physics_world.c:650-735). refs: physics/wheel_contact_test.pmr#lift_of
-- [ ] backlog: `Balance.implied` and `Balance.thrust`, the two with idle-share assertions (the torque and the manifold's push are only printed), are f32 sums over the window too: a cancellation-aware audit of them, no regression shown.
-- [ ] backlog: the traction check's `ANCHOR_ROUNDING` (8 half-ulps at 0.25 to 0.5 m, #113's) omits the ground-frame operations (origin at y = -1, heights to 1.375 m) that `LEVER_ROUNDING` counts; derive it the same way (the traction task's bound, left unchanged here).
-- [ ] process: a panic stops a test at its first row; to see every row against a bound, list the rows non-failing first (an error to a println) and only then make the assert.
-- [ ] backlog: the sphere's lever rounding budget (115 u, 6.8 um) is set by the rig's 700 m ground box conditioning GJK's barycentric weights and the normal's tilt; a shorter ground box in wheel_contact_test would tighten it roughly quadratically (the +3 um mutation now fails only the capsule)
+- [x] learning → L-K7S6T2ID345HCEN2: a window mean summed in f32 over thousands of near-equal steps drifts by up to 2^-24 times the sum (1e-4 m for a 0.37 m lever over 4800 steps), rounding the same way each time (the 0.14 mm largest departure observed against the former, never derived 1 mm allowance); the other Balance sums (implied, thrust, manifold, torque) are still f32. refs: physics/wheel_contact_test.pmr#add_balance
+- [x] learning → L-2PL5WP75C3G7WGAU: a capsule wheel's contact point is its axis end less the midpoint depth along the vertical (convex_manifold.c, hull-face-and-capsule), so its lever is exactly `R - (sink + x tilt) / 2`, x the end's offset along the axle (+-W/2): the rig's capsule axle tilts 0.7 to 7.4 mrad, up to 9.5 um in the lever; no second-order term when the ends, not the projected anchors, are used. Box3D's recycle keeps the anchors while the relative pose moves under 10 linear slops (physics_world.c:650-735). refs: physics/wheel_contact_test.pmr#lift_of
+- [x] backlog → B-3PKTVX3RPHTUDZ3V: `Balance.implied` and `Balance.thrust`, the two with idle-share assertions (the torque and the manifold's push are only printed), are f32 sums over the window too: a cancellation-aware audit of them, no regression shown.
+- [x] backlog → B-Z6TSBIMO5623ELMY: the traction check's `ANCHOR_ROUNDING` (8 half-ulps at 0.25 to 0.5 m, #113's) omits the ground-frame operations (origin at y = -1, heights to 1.375 m) that `LEVER_ROUNDING` counts; derive it the same way (the traction task's bound, left unchanged here).
+- [x] process → added to the drive's common coder rules: a panic stops a test at its first row; to see every row against a bound, list the rows non-failing first (an error to a println) and only then make the assert.
+- [x] backlog → B-L7EE3VXEOVN5HQQ4: the sphere's lever rounding budget (115 u, 6.8 um) is set by the rig's 700 m ground box conditioning GJK's barycentric weights and the normal's tilt; a shorter ground box in wheel_contact_test would tighten it roughly quadratically (the +3 um mutation now fails only the capsule)
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 phase execute → finalize
