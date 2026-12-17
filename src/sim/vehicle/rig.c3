@@ -39,6 +39,11 @@ const sz MAX_GEARS = 10;
 // not round: the seam gives a wheel the one inertia about every diameter.
 const float ROUND_TOLERANCE = 0.0001f;
 
+// How far apart along the car the two wheels of an axle may stand: a centimetre. The export's axle lines agree to the float, so
+// the figure is only what a hand-authored vehicle's rounding may cost; a centimetre on a wheelbase of 2.5 m moves the inner
+// Ackermann angle by under half a percent, and more is a stagger the steering geometry would average away.
+const float AXLE_TOLERANCE = 0.01f;
+
 struct Chassis
 {
 	float mass;
@@ -132,13 +137,34 @@ fn Rig? build(assembly::Assembly* assembly, vehicle::Vehicle* vehicle, vehicle_t
 	if (!vehicle.static_load_shares(tmem, rig.chassis.centre, cited.min_load_share, &shares, refusal)) return content::REFUSED~;
 	float[<3>] middle;
 	foreach (&wheel : vehicle.wheels) middle += wheel.axle / (float)CORNERS;
-	bool[CORNERS] placed;
+	sz[CORNERS] at = { -1, -1, -1, -1 };
+	foreach (i, &wheel : vehicle.wheels)
+	{
+		sz corner = (wheel.axle.z > middle.z ? FRONT_LEFT : REAR_LEFT) + (wheel.axle.x > middle.x ? 0 : 1);
+		if (at[corner] >= 0) return refusal.refuse("%s: %s is a second wheel at the %s corner", name, assembly.fittings[wheel.fitting].id.str(), CORNER_NAMES[corner])~;
+		at[corner] = (sz)i;
+	}
+
+	// Ackermann takes each axle as a line across the car, so the two wheels of an axle stand abreast.
+	for (sz pair = 0; pair < 2; pair++)
+	{
+		vehicle::Wheel* left = &vehicle.wheels[at[2 * pair]];
+		vehicle::Wheel* right = &vehicle.wheels[at[2 * pair + 1]];
+		float stagger = math::abs(left.axle.z - right.axle.z);
+		if (!(stagger <= AXLE_TOLERANCE)) return refusal.refuse(
+			"%s: %s and %s are the %s axle's wheels, %g m apart along the car: a rig has two wheels abreast on each axle",
+			name,
+			assembly.fittings[left.fitting].id.str(),
+			assembly.fittings[right.fitting].id.str(),
+			pair == 0 ? "front" : "rear",
+			stagger
+		)~;
+	}
+
 	foreach (i, &wheel : vehicle.wheels)
 	{
 		String id = assembly.fittings[wheel.fitting].id.str();
 		sz corner = (wheel.axle.z > middle.z ? FRONT_LEFT : REAR_LEFT) + (wheel.axle.x > middle.x ? 0 : 1);
-		if (placed[corner]) return refusal.refuse("%s: %s is a second wheel at the %s corner", name, id, CORNER_NAMES[corner])~;
-		placed[corner] = true;
 		if (wheel.steered != (corner < REAR_LEFT)) return refusal.refuse(
 			"%s: %s, a %s wheel, %s: a rig steers its front wheels and no other",
 			name,

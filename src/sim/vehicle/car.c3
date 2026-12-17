@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The 4x4 as bodies of Box3D's: one chassis, a body with the assembly's chassis boxes and its golden mass, centre and inertia
+// The 4x4 as bodies of Box3D's: one chassis, a body with the assembly's chassis boxes and the rig's mass, centre and inertia
 // set last so that nothing recomputes them (L-6JJLEMEGT4QHZDLX), and four wheels on their joints through the wheel seam
 // (wheel.c3), every figure of them the rig's (rig.c3). The car builds, places and reads; what drives it is not here.
 //
@@ -14,6 +14,7 @@ module darg::sim::car;
 import darg::physics;
 import darg::sim::assembly;
 import darg::sim::chassis;
+import darg::sim::mass;
 import darg::sim::maths;
 import darg::sim::rig;
 import darg::sim::wheel;
@@ -38,11 +39,15 @@ fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[
 	BodyId body = physics::create_body(world, &body_def);
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = rig.chassis.friction;
-	if (catch chassis::attach(body, assembly, &shape_def))
+	if (catch chassis::add_boxes(body, assembly, &shape_def))
 	{
 		physics::destroy_body(body);
 		return CHASSIS_REFUSED~;
 	}
+	// The rig's figures, not the assembly's: a rig whose centre was moved (W2.1's centred control) has its springs sized to that
+	// centre, so the body must turn about it.
+	mass::Properties held = { .mass = rig.chassis.mass, .centre = (mass::Vec3)rig.chassis.centre, .inertia = (mass::Vec3)rig.chassis.inertia };
+	physics::body_set_mass_data(body, chassis::mass_data(held));
 	Car car = { .rig = *rig, .chassis = body };
 	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, body, &rig.corners[corner].wheel, origin, orientation, hang);
 	return car;

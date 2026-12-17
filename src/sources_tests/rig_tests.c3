@@ -480,26 +480,58 @@ fn void a_changed_document_moves_the_figure_it_holds() @test
 			wheel.tyre.lateral.friction = 1.2f;
 			wheel.mass = 30.0f;
 		}
+		// One leg's final drive and share, and one hanger's articulation: only the wheels on that leg and that hanger may follow.
+		assert(changed.legs.len() == 2 && changed.hangers.len() == 2);
 		changed.legs[0].final_drive = 4.0f;
+		changed.legs[0].share = 0.3f;
 		changed.gearbox.reverse = 3.0f;
 		changed.engine.redline = 6000.0f;
 		changed.curve[0] = { 700.0f, 300.0f };
 		changed.ratios[0] = 3.1f;
-		foreach (&hanger : changed.hangers) hanger.suspension.articulation = 0.6f;
+		float articulation = pinned.driving.hangers[0].suspension.articulation;
+		changed.hangers[0].suspension.articulation = 0.6f;
+		assert(articulation != 0.6f);
 		assert(rig::derive(&pinned.loaded.assembly, &changed, &pinned.cited, &pinned.game, &other, &refusal), "the changed vehicle is refused: %s", refusal.message());
+		bool moved_leg;
+		bool kept_leg;
+		bool moved_hanger;
+		bool kept_hanger;
 		foreach (i, &corner : other.corners)
 		{
 			assert(corner.brake.pedal == 2.0f * pinned.rig.corners[i].brake.pedal, "corner %d's pedal brake follows the vehicle", i);
 			assert(corner.wheel.tyre.friction == 0.5f * (pinned.driving.wheels[0].tyre.longitudinal.friction + 1.2f), "corner %d's grip follows the vehicle", i);
 			assert(corner.wheel.tyre.mass == 30.0f);
-			assert(corner.wheel.spring.droop == 0.3f && corner.wheel.spring.bump == 0.3f, "corner %d's travel follows the vehicle", i);
+
+			vehicle::Wheel* wheel = wheel_of(&changed, corner.fitting);
+			assert(wheel.leg != vehicle::NONE && wheel.hanger != vehicle::NONE);
+			// Each wheel has what its own leg and its own hanger give it, and no other wheel's.
+			float final_drive = wheel.leg == 0 ? 4.0f : pinned.driving.legs[wheel.leg].final_drive;
+			assert(corner.final_drive == final_drive, "corner %d's final drive is %g, its leg's %g", i, corner.final_drive, final_drive);
+			float on_leg;
+			foreach (&other_wheel : changed.wheels) on_leg += other_wheel.leg == wheel.leg ? 1.0f : 0.0f;
+			assert(corner.drive_share == changed.legs[wheel.leg].share / on_leg, "corner %d takes %g of the drive", i, corner.drive_share);
+			float travel = 0.5f * (wheel.hanger == 0 ? 0.6f : pinned.driving.hangers[wheel.hanger].suspension.articulation);
+			assert(corner.wheel.spring.droop == travel && corner.wheel.spring.bump == travel, "corner %d travels %g, its hanger's %g", i, corner.wheel.spring.droop, travel);
+			moved_leg = moved_leg || wheel.leg == 0;
+			kept_leg = kept_leg || wheel.leg != 0;
+			moved_hanger = moved_hanger || wheel.hanger == 0;
+			kept_hanger = kept_hanger || wheel.hanger != 0;
+			// The corners that kept their leg and their hanger are as they were.
+			if (wheel.leg != 0) assert(corner.drive_share == pinned.rig.corners[i].drive_share);
+			if (wheel.hanger != 0) assert(corner.wheel.spring.droop == pinned.rig.corners[i].wheel.spring.droop);
 		}
+		assert(moved_leg && kept_leg && moved_hanger && kept_hanger, "the change must reach some corners and miss others");
 		assert(other.drive.reverse == 3.0f && other.drive.redline == 6000.0f && other.drive.curve[0].y == 300.0f && other.drive.ratios[0] == 3.1f);
-		foreach (&corner : other.corners)
-		{
-			if (corner.final_drive != pinned.rig.corners[0].final_drive) assert(corner.final_drive == 4.0f);
-		}
 	};
+}
+
+fn vehicle::Wheel* wheel_of(vehicle::Vehicle* driving, sz fitting)
+{
+	foreach (&wheel : driving.wheels)
+	{
+		if (wheel.fitting == fitting) return wheel;
+	}
+	unreachable("the vehicle has no road wheel at fitting %d", fitting);
 }
 
 fn String refusal_of(assembly::Assembly* car, vehicle::Vehicle* driving, vehicle_tuning::VehicleTuning* cited, tuning::Tuning* game)
@@ -516,7 +548,7 @@ fn void refuses(Pinned* pinned, vehicle::Vehicle* driving, String what, String m
 	assert(message.contains(mentions), "%s: refused as \"%s\", which does not mention \"%s\"", what, message, mentions);
 }
 
-fn String id_of(Pinned* pinned, vehicle::Vehicle* driving, usz wheel) => pinned.loaded.assembly.fittings[driving.wheels[(sz)wheel].fitting].id.str();
+fn String id_of(Pinned* pinned, vehicle::Vehicle* driving, sz wheel) => pinned.loaded.assembly.fittings[driving.wheels[wheel].fitting].id.str();
 
 fn void a_rig_refuses_a_car_it_cannot_build_naming_the_fitting() @test
 {
@@ -589,6 +621,58 @@ fn void a_rig_refuses_a_car_it_cannot_build_naming_the_fitting() @test
 		driving = pinned.driving.held(tmem);
 		for (int i = 0; i < 20; i++) driving.curve.push({ 6000.0f + (float)i, 100.0f });
 		refuses(&pinned, &driving, "too long a curve", "torque points");
+
+		// More gears than a rig holds.
+		driving = pinned.driving.held(tmem);
+		for (int i = 0; i < 12; i++) driving.ratios.push(0.5f);
+		refuses(&pinned, &driving, "too many gears", "10 gears");
+
+		// A wheel driven by a leg the vehicle does not have, past the legs or below them.
+		driving = pinned.driving.held(tmem);
+		driving.wheels[1].leg = (sz)driving.legs.len();
+		refuses(&pinned, &driving, "a leg past the last", id_of(&pinned, &driving, 1));
+		refuses(&pinned, &driving, "a leg past the last", "a leg the vehicle does not have");
+		driving.wheels[1].leg = -2;
+		refuses(&pinned, &driving, "a leg below the first", "a leg the vehicle does not have");
+	};
+}
+
+// An axle is two wheels abreast, within a centimetre: a wheel moved along the car beyond that is a staggered pair, which
+// Ackermann would average into a wheelbase that no wheel has.
+fn void a_rig_refuses_staggered_axles_and_takes_a_centimetre() @test
+{
+	@pool()
+	{
+		Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		for (sz moved = 0; moved < 4; moved++)
+		{
+			vehicle::Vehicle driving = pinned.driving.held(tmem);
+			driving.wheels[moved].axle.z += 0.05f;
+			String message = refusal_of(&pinned.loaded.assembly, &driving, &pinned.cited, &pinned.game);
+			assert(message.contains(id_of(&pinned, &driving, moved)) && message.contains("two wheels abreast"), "wheel %d: %s", moved, message);
+
+			driving = pinned.driving.held(tmem);
+			driving.wheels[moved].axle.z += 0.005f;
+			// The hub moved off its wheel's boxes by 5 mm is no longer round, which is another refusal's to make: the axle's is not.
+			rig::Rig rig;
+			content::Refusal refusal;
+			if (!rig::derive(&pinned.loaded.assembly, &driving, &pinned.cited, &pinned.game, &rig, &refusal))
+			{
+				assert(!string::tformat("%s", refusal.message()).contains("abreast"), "wheel %d, 5 mm along: %s", moved, refusal.message());
+			}
+		}
+
+		// The rear pair at 0.6 m apart along the car, each still in its own quadrant of the wheels' mean: four wheels at four
+		// different places, which sorting them into quadrants alone lets through.
+		vehicle::Vehicle driving = pinned.driving.held(tmem);
+		foreach (&wheel : driving.wheels)
+		{
+			if (wheel.axle.z < 0.0f) wheel.axle.z += wheel.axle.x < 0.0f ? 0.3f : -0.3f;
+		}
+		String message = refusal_of(&pinned.loaded.assembly, &driving, &pinned.cited, &pinned.game);
+		assert(message.contains("two wheels abreast") && message.contains("rear"), "%s", message);
 	};
 }
 

@@ -101,6 +101,34 @@ fn void the_built_car_holds_the_rigs_masses_frictions_and_joints() @test
 	};
 }
 
+// W2.1's centred control derives a rig with the chassis's centre moved onto the midline: the body must turn about that centre, as
+// its springs were sized to it, and not about the assembly's.
+fn void a_rig_with_a_moved_centre_builds_a_chassis_on_that_centre() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		world::Settings world_settings = settings(&pinned);
+		WorldId world = world::create(&world_settings);
+		defer physics::destroy_world(world);
+		rig::Rig moved = pinned.rig;
+		moved.chassis.centre.x = 0.0f;
+		moved.chassis.centre.y += 0.05f;
+		moved.chassis.mass += 10.0f;
+		moved.chassis.inertia *= 1.1f;
+		assert(moved.chassis.centre.x != pinned.rig.chassis.centre.x);
+		car::Car built = car::build(world, &moved, &pinned.loaded.assembly, { 0.0f, 1.0f, 0.0f })!!;
+		MassData mass = physics::body_get_mass_data(built.chassis);
+		assert(at(mass.center, moved.chassis.centre), "the chassis turns about (%g, %g, %g)", mass.center.x, mass.center.y, mass.center.z);
+		assert(near(mass.mass, moved.chassis.mass, 0.001f), "the chassis weighs %g kg", mass.mass);
+		float[<3>] inertia = { mass.inertia.cx.x, mass.inertia.cy.y, mass.inertia.cz.z };
+		assert((inertia - moved.chassis.inertia).length() <= 0.001f * moved.chassis.inertia.length());
+		assert(physics::body_get_shape_count(built.chassis) == 742);
+	};
+}
+
 fn void a_placed_car_has_its_bodies_where_the_rig_says_and_is_at_rest() @test
 {
 	@pool()
