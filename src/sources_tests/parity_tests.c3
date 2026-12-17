@@ -40,6 +40,56 @@ struct Anchors
 	String owner_id;
 }
 
+// What every case reads of the release's manifest, which is 4.6 MB: it written compactly, and the entry of the model the
+// cases mutate. Reading either takes a parse of the whole, the same for every case, so the first case reads them and
+// the rest share the result. They are copied to the raw heap because the nodes of a parse live in a case's `@pool` and
+// end with it, and the runner counts `mem` per test and would call a block that outlives its case a leak; `release`
+// gives them back when the process exits. The assembly reads the manifest itself, in each case, and is the product's to
+// keep as it is.
+struct Manifest
+{
+	String compact;
+	String model_id;
+	String entry; // the entry of `model_id`, written compactly
+}
+
+Manifest shared;
+
+LibcAllocator raw;
+
+fn String kept(String text) => text.copy(&raw);
+
+fn void forget(String text) => alloc::free(&raw, text.ptr);
+
+fn void release() @finalizer
+{
+	forget(shared.compact);
+	forget(shared.model_id);
+	forget(shared.entry);
+	shared = { };
+}
+
+// The manifest `text` written compactly.
+fn String shared_manifest(String text)
+{
+	if (!shared.compact.len) shared.compact = kept(support::compact("manifest.json", text));
+	return shared.compact;
+}
+
+// The manifest's entry for model `id`, parsed for this case.
+fn content::Node* shared_entry(String id)
+{
+	if (shared.model_id != id)
+	{
+		forget(shared.model_id);
+		forget(shared.entry);
+		content::Node* models = support::get(support::parsed("manifest.json", shared.compact), "models");
+		shared.model_id = kept(id);
+		shared.entry = kept(support::formatted(support::element(models, id)));
+	}
+	return support::parsed("manifest.json", shared.entry);
+}
+
 // The pinned documents of the vehicle, written compactly, as the assembly is given them.
 struct Case
 {
@@ -59,7 +109,7 @@ fn void Case.open(&self)
 	content::Refusal refusal;
 	assert(vehicle_source::gather(&self.sources, support::VEHICLE, &read, &refusal), "the pinned documents are not gathered: %s", refusal.message());
 	self.vehicles = support::compact("vehicles.json", read.vehicles);
-	self.manifest = support::compact("manifest.json", read.manifest);
+	self.manifest = shared_manifest(read.manifest);
 	self.placements = support::compact("placements", read.placements);
 	self.sidecars = alloc::new_array(tmem, assembly::Sidecar, read.sidecars.len);
 	foreach (i, sidecar : read.sidecars) self.sidecars[i] = { sidecar.id, support::compact(sidecar.id, sidecar.text) };
@@ -86,7 +136,7 @@ fn Anchors Case.anchors(&self)
 	a.model_id = support::get(a.item, "model").text;
 	a.model = support::element(models, a.model_id);
 	a.body = support::get(support::get(a.model, "parts"), "body");
-	a.entry = support::element(support::get(support::parsed("manifest.json", self.manifest), "models"), a.model_id);
+	a.entry = shared_entry(a.model_id);
 
 	foreach (fitting : fittings.items)
 	{
