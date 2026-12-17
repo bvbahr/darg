@@ -40,6 +40,7 @@ check-imports builds its backstop in a folder keyed by the checkout's path, and 
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Not a cache: stage_program removes the folder first, and a second mise run check-imports in the same checkout took 38.67 s against 37.58 s for the first. check-imports now builds in a folder tools/check-imports.py makes with mkdtemp under --build and removes in a finally (SIGTERM raises as Ctrl-C does); test-check-imports builds its fixtures under one folder and fails unless it is empty at the end. Interrupted by SIGTERM mid-build, the folder was gone.
 - astra review: round 1 ready after fixes (signal masking, a per-suite parent, failed rmtree reported, backlog wording), made in 957e8c4; round 2 ready after fixes (keep and restore the inherited mask with SIG_SETMASK before the handlers; the learning names every way a folder can be stranded), made in 08853b2 and checked by the lead
+- merged as #88 (00b9d23): local gate check ok, test 1005 passed 0 failed; CI run 49983100512 green in 15m41s
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
