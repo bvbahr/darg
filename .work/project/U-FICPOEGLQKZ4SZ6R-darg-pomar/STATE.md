@@ -101,3 +101,5 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: opened last-impulse (U-PJKMRK3MJOXJMXHK) from B-GYIACCRNDLHBVBPU
 - 2026-12-17 drive: gated B-2JWDYYZF2FYR6WIU on the owner (tyre or W7 bound); wheel-overlap reviewed ready, PR pending its test run; course-load sheet answered (raise LOAD_MOST to 1 GiB), passed to the coder; transitions item B-ARKDJTATGNF7ZSHR waits for jump-toes to merge, since both touch the crossings
 - 2026-12-17 drive: merged jump-toes (#93) and closed U-55E3THF2IKTSSO3G; last-impulse in astra review
+- 2026-12-17 drive: opened slope-transitions (U-NRINFE6DL44ML6Q2) from B-ARKDJTATGNF7ZSHR
+- 2026-12-17 drive: merged capture-flags (#92) and closed U-TGIPHHXMJAJ4TNYU; next, wheel-overlap and last-impulse share one CI run
