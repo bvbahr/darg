@@ -11,7 +11,7 @@ One rule for entering execute: the unit moves to execute only when the independe
 - [ ] PR 1: the Box3D fix, a change of its own, with its tests through the binding, made from goose-probe/'s two C fixtures, which it then deletes; it merges before either lane starts.
 - [ ] PR 4: the gauges, the 107 fixtures as a C3 test source, property, subdivision and reversal tests, C4's hidden-overlap fixture; the rest of goose-probe/ deleted (after 1).
 - [ ] PR 2: vehicles in the simulation, body identity, the world's reset of every vehicle (after 1).
-- [ ] PR 3: the contact configuration, the hull's refusals, the crossing's cost baseline, the bullet's effect on a colliding target shown before and after (after 2).
+- [ ] PR 3: the contact configuration, the hull's refusals, the crossing's cost baseline, the bullet's effect on tgt_crossing reported before and after, the car into it and it into the stopped car (after 2).
 - [ ] PR 5: the prop gates and their baselines (after 3 and 4).
 - [ ] PR 6: the pair gates and the cost baselines (after 3 and 4).
 - [ ] PR 7: the rival, its tuning, script, driver, the reset-pose tests and Y1 with its baseline (after 3).
