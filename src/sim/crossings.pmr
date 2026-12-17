@@ -63,7 +63,56 @@ pub fn crossings(course: course::Course, allocator: *mut mem::Allocator) -> Arra
             }
         }
     }
+    boundaries(course, regions, &mut found, mut allocator)
     return found
+}
+
+// How far past the edge of a mesh the shape beside it is looked for, in metres: the other side of the edge, and well
+// short of anything else.
+let BESIDE: f32 = 0.05
+
+// Adds to `found` each open flat edge of a paved region's mesh with a box of the course's own on its far side at the
+// mesh's height: the base a slope's dirt is laid on and ends at, where a wheel leaves the one mesh for a shape of its
+// own. The crossing is at the edge, along the axis it faces, on the line through the middle of the stretch. The mesh's
+// first slab is the shape the crossing is at a vertex of. An edge with a taller shape beside it (a ledge's top across a
+// gap, a wall) is a wall and not a crossing, and so is a stretch that rises or falls (a ramp's side).
+// cost: the open stretches of every region and each plan of the course for each, in allocator
+fn boundaries(course: course::Course, regions: []paving::Region, found: *mut Array[Crossing], allocator: *mut mem::Allocator) {
+    for region in regions {
+        let edges = paving::perimeter(&course, &region, mut allocator) orelse err {
+            panic("a region the course loads has no perimeter: ${err}")
+        }
+        for edge in edges {
+            if abs(edge.near_top - edge.far_top) > paving::LEVEL {
+                continue
+            }
+            let middle = [(edge.near[0] + edge.far[0]) / 2.0, (edge.near[1] + edge.far[1]) / 2.0]
+            let beside = [middle[0] + (BESIDE * edge.outward[0]), middle[1] + (BESIDE * edge.outward[1])]
+            let mut highest    = edge.near_top - 1.0
+            let mut onto: ?int = none
+            for other, element in course.elements {
+                let plan = paving::Plan.of(element) orelse continue
+                let over = (beside[0] >= plan.min[0]) and (beside[0] <= plan.max[0]) and (beside[1] >= plan.min[1]) and (beside[1] <= plan.max[1])
+                if not over or region.elements.contains(other) {
+                    continue
+                }
+                let top = paving::height_at(plan, beside[1])
+                if top > highest {
+                    set highest = top
+                    set onto    = if paved(regions, other) then none else some(other)
+                }
+            }
+            let second = onto orelse continue
+            if abs(highest - edge.near_top) > paving::LEVEL {
+                continue
+            }
+            let axis     = if edge.outward[0] != 0.0 then paving::AXIS_X else paving::AXIS_Z
+            let crossing = Crossing(axis = axis, at = edge.near[axis], across = middle[1 - axis], first = edge.slab, second = second)
+            if not found.contains_where({ other => same_line(other, crossing) }) {
+                mut found.push(mut allocator, crossing)
+            }
+        }
+    }
 }
 
 fn paved(regions: []paving::Region, element: int) -> bool {

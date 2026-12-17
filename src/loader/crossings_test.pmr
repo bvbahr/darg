@@ -13,58 +13,104 @@ let PITCH_LIMIT = 85.0
 // slope's end, it is a yardstick for what the 4x4 will feel, not a failure of S3's own.
 let FELT_WITHIN = 0.003
 
-// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height. The jumps' (their
-// kickers' and downramps' toes and the table's edge) are inside the mesh they are paved in with the approach, the table
-// and the landing: each is measured here as one more crossing, and a wheel rolls over each within the yardstick.
-let CROSSING_COUNT = 95
+// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height, and the edge of a
+// paved region's flat mesh with a box of the course's own at its height. The jumps' (their kickers' and downramps' toes
+// and the table's edge) and the slopes' (each hill's, hump's, the causeway's ramps' and the ledges' toes and tops) are
+// inside the mesh they are paved in with the ground before and after them, so each is measured here as one more
+// crossing, and a wheel rolls over each within the yardstick; the edges of those meshes with the base, each end and
+// side of the ground a slope is paved with, are crossings too (crossings::boundaries).
+let CROSSING_COUNT = 182
 
 // The ways over them (each crossing, rolled along its axis and against it) that have no line, by why: the wheel's run
 // before the crossing is 9.233 m (crossings::lead_of), which a ramp or a profile that is shorter, or has a bend in it,
 // does not give.
 let UNREACHED_GAP    = 0
-let UNREACHED_BENT   = 132
-let UNREACHED_UNEVEN = 9
+let UNREACHED_BENT   = 167
+let UNREACHED_UNEVEN = 16
 
 // The ways a wheel rolls at the crossing's own bend, whose seam stray is over FELT_WITHIN, or which the shapes throw
 // the wheel off the ground at: each the shape the wheel rolls from and the one it rolls onto (crossings::passage, from
 // the way it is rolled, not the order the finder found them in), where the crossing is along its axis, and the sign of
 // the way it is rolled along it. Each is a known failure to be taken off the list when it is fixed.
 let KNOWN_SEAM: []Str = [
-    "base>hump_h05@-178.0-",
-    "base>hump_h05@-182.0+",
-    "base>hump_h10@-158.0-",
-    "base>hump_h10@-162.0+",
-    "base>hump_h15@-138.0-",
-    "base>hump_h15@-142.0+",
-    "base>cause_up@-190.0+",
-    "base>cause_down@-134.35-",
-    "base>ledge_05_ramp@-195.0+",
-    "ledge_20_ramp>base@-147.5-",
-    "ledge_40_ramp>base@-117.5-",
-    "hill_g05>base@46.0+",
-    "base>hill_g05@46.0-",
-    "base>hill_g05@0.0+",
-    "hill_g05>base@0.0-",
-    "hill_g10>base@46.0+",
-    "base>hill_g10@46.0-",
-    "base>hill_g10@0.0+",
-    "hill_g10>base@0.0-",
-    "hill_g20>base@26.0+",
-    "base>hill_g20@26.0-",
-    "base>hill_g20@0.0+",
-    "hill_g20>base@0.0-",
-    "base>hill_g30@20.0-",
-    "base>hill_g30@0.0+",
-    "base>hill_g45@16.0-",
-    "base>hill_g45@0.0+",
-    "base>hill_g60@16.0-",
-    "base>hill_g60@0.0+",
-    "base>hill_g100@12.0-",
-    "base>hill_g100@0.0+",
+    // the cross slopes, turned hulls (paving carries only slopes that rise along z) on the base
     "cross_g10>base@-40.0-",
     "cross_g20>base@-64.0-",
     "base>cross_g30@-88.0+",
     "cross_g30>base@-88.0-",
+    // the washboards, with no ground of their own, are in KNOWN_COMPOUND; the edges of the ground each slope is paved
+    // with are below, and each is one where a wheel rolls from the base onto that ground, never off it: a wheel rides
+    // RIDES_HIGHER (5.1 mm, L-SJEBDN3QFM4VTTGN) higher on a mesh than on a box, so it is thrown at the edge by that,
+    // 5 to 10 mm at the edge, not by a step in the surface
+    "base>hump_fore@-66.0+",
+    "base>hump_fore@-54.0-",
+    "base>hump_fore@-192.0+",
+    "base>hump_fill_1@-66.0+",
+    "base>hump_fill_1@-54.0-",
+    "base>hump_fill_2@-54.0-",
+    "base>hump_aft@-66.0+",
+    "base>cause_fore@-102.0+",
+    "base>cause_fore@-90.0-",
+    "base>cause_fore@-200.0+",
+    "base>cause_aft@-124.350006-",
+    "base>cause_aft@-90.0-",
+    "base>ledge_05_fore@-121.0+",
+    "base>ledge_05_fore@-107.0-",
+    "base>ledge_05_fore@-205.0+",
+    "base>ledge_10_fore@-121.0+",
+    "base>ledge_20_fore@-121.0+",
+    "base>ledge_40_fore@-121.0+",
+    "base>ledge_40_fore@-107.0-",
+    "base>hill_g05_fore@-48.0+",
+    "base>hill_g05_fore@-36.0-",
+    "base>hill_g05_fore@-10.0+",
+    "base>hill_g05_aft@-48.0+",
+    "base>hill_g05_aft@56.0-",
+    "base>hill_g05_aft@-36.0-",
+    "base>hill_g10_fore@-64.0+",
+    "base>hill_g10_fore@-52.0-",
+    "base>hill_g10_fore@-10.0+",
+    "base>hill_g10_aft@-64.0+",
+    "base>hill_g10_aft@56.0-",
+    "base>hill_g10_aft@-52.0-",
+    "base>hill_g20_fore@-80.0+",
+    "base>hill_g20_fore@-68.0-",
+    "base>hill_g20_fore@-10.0+",
+    "base>hill_g20_aft@-80.0+",
+    "base>hill_g20_aft@36.0-",
+    "base>hill_g30_fore@-96.0+",
+    "base>hill_g30_fore@-84.0-",
+    "base>hill_g30_fore@-10.0+",
+    "base>hill_g30_aft@-96.0+",
+    "base>hill_g30_aft@30.0-",
+    "base>hill_g45_fore@-112.0+",
+    "base>hill_g45_fore@-100.0-",
+    "base>hill_g45_fore@-10.0+",
+    "base>hill_g45_aft@-112.0+",
+    "base>hill_g45_aft@26.0-",
+    "base>hill_g45_aft@-100.0-",
+    "base>hill_g60_fore@-128.0+",
+    "base>hill_g60_fore@-116.0-",
+    "base>hill_g60_fore@-10.0+",
+    "base>hill_g60_aft@-128.0+",
+    "base>hill_g60_aft@26.0-",
+    "base>hill_g60_aft@-116.0-",
+    "base>hill_g100_fore@-144.0+",
+    "base>hill_g100_fore@-132.0-",
+    "base>hill_g100_fore@-10.0+",
+    "base>hill_g100_aft@-144.0+",
+    "base>hill_g100_aft@22.0-",
+    "base>hill_g100_aft@-132.0-",
+    // the ramps' toes on the ground they are paved with, which the 60 Hz step feels where the 240 Hz one does not
+    // (FIXED_BY_THE_FINER_STEP)
+    "ledge_20_ramp>ledge_20_fore@-147.5-",
+    "ledge_40_ramp>ledge_40_fore@-117.5-",
+    "hill_g05_up>hill_g05_fore@0.0-",
+    "hill_g05_down>hill_g05_aft@46.0+",
+    "hill_g10_up>hill_g10_fore@0.0-",
+    "hill_g10_down>hill_g10_aft@46.0+",
+    "hill_g20_up>hill_g20_fore@0.0-",
+    "hill_g20_down>hill_g20_aft@26.0+",
 ]
 
 // The ways whose window of a metre about the crossing takes in a second crossing, the other foot of a ridge of 0.5 m
@@ -78,14 +124,7 @@ let KNOWN_COMPOUND: []Str = [
 
 // The ways whose seam stray is within FELT_WITHIN, but where the runs differ over it in the air: a stray in flight is
 // the runs' own, not the seam's.
-let KNOWN_FLIGHT: []Str = [
-    "ledge_05_top>ledge_05_ramp@-192.5-",
-    "ledge_10_top>ledge_10_ramp@-167.5-",
-    "ledge_20_ramp>ledge_20_top@-137.5+",
-    "ledge_20_top>ledge_20_ramp@-137.5-",
-    "ledge_40_ramp>ledge_40_top@-97.5+",
-    "ledge_40_top>ledge_40_ramp@-97.5-",
-]
+let KNOWN_FLIGHT: []Str = []
 
 // What a rate is known to do at the crossings: the ways of each kind, and how many have no line, each rate having its own
 // (a known failure is a measurement of that step).
@@ -101,14 +140,20 @@ struct Known {
 
 let KNOWN_CONTROL = Known(seam = KNOWN_SEAM, fixed = [], compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
 
-// The seams the finer step no longer feels, the gentlest of the hills' feet, which strayed 3.0 to 3.2 mm at 60 Hz and stray
-// 2.7 to 2.9 mm at 240 Hz in 8 sub-steps: within the yardstick, not a fix of the geometry. Nothing is felt that was not.
+// The seams the finer step no longer feels: the cross slope's gentlest foot, which strayed 3.2 mm at 60 Hz and strays
+// 1.9 mm at 240 Hz in 8 sub-steps, within the yardstick, not a fix of the geometry; and the toes of the ramps paved with
+// the ground they rise from, where the base under that ground strays a wheel 5 to 27 mm at 60 Hz and 0.5 mm at 240 Hz.
+// Nothing is felt that was not.
 let FIXED_BY_THE_FINER_STEP: []Str = [
-    "hill_g05>base@46.0+",
-    "hill_g05>base@0.0-",
-    "hill_g10>base@46.0+",
-    "hill_g10>base@0.0-",
     "cross_g10>base@-40.0-",
+    "ledge_20_ramp>ledge_20_fore@-147.5-",
+    "ledge_40_ramp>ledge_40_fore@-117.5-",
+    "hill_g05_up>hill_g05_fore@0.0-",
+    "hill_g05_down>hill_g05_aft@46.0+",
+    "hill_g10_up>hill_g10_fore@0.0-",
+    "hill_g10_down>hill_g10_aft@46.0+",
+    "hill_g20_up>hill_g20_fore@0.0-",
+    "hill_g20_down>hill_g20_aft@26.0+",
 ]
 
 let KNOWN_SHIPPED = Known(seam = KNOWN_SEAM, fixed = FIXED_BY_THE_FINER_STEP, compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
@@ -258,7 +303,7 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     let disagreement = #alloc crest_disagreement(course, settings, rate.step_hz, &mut allocator)
     let bench        = crossings::Bench(course = course, settings = settings, step_hz = rate.step_hz)
     let found        = crossings::crossings(course, &mut allocator)
-    assert(found.len() == CROSSING_COUNT)
+    assert(found.len() == CROSSING_COUNT, "${found.len()} crossings found, ${CROSSING_COUNT} known")
     let ways: []f32 = [1.0, -1.0]
     let verdicts    = {
         let mut made = Array[Verdict].with_cap(&mut allocator, 2 * found.len())

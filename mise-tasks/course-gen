@@ -33,6 +33,16 @@ def prism(id, mat, width, pts, pos, **kw):
     d.update(kw); return d
 def solid(id, mat, x0, x1, z0, z1, top, **kw):   # concrete-like block from -0.5 to top
     return box(id, mat, ((x1-x0)/2, (top+0.5)/2, (z1-z0)/2), ((x0+x1)/2, (top-0.5)/2, (z0+z1)/2), **kw)
+PATCH = 10.0        # the base paved with a slope along its way each side of it: over the 9.233 m a wheel settles in (sim/crossings lead_of)
+def ground(id, mat, x0, x1, z0, z1, **kw):   # flat ground at the base's height, paved with the slope it meets
+    return solid(id, mat, x0, x1, z0, z1, 0.0, **kw)
+def crest(tag, mat, x0, x1, z, up, top, down, h, **kw):
+    """A hill, a hump or a ridge from z along z: a ramp up to h, a flat top and a ramp down, three slabs marked paved so
+    each is one mesh with the ground beside it (sim/paving). A single hull would stay a shape of its own."""
+    w = x1 - x0; x = (x0 + x1) / 2
+    return [prism(tag+"_up", mat, w, [(0,-0.5),(up,-0.5),(up,h),(0,0)], (x,0,z), paved=True, **kw),
+            solid(tag+"_top", mat, x0, x1, z+up, z+up+top, h, paved=True, **kw),
+            prism(tag+"_down", mat, w, [(0,-0.5),(down,-0.5),(down,0),(0,h)], (x,0,z+up+top), paved=True, **kw)]
 def marker(id, half, pos, **kw):
     d = dict(id=id, color=[1.0,1.0,1.0], shape=dict(kind="box", half_extents=v(*half)), position=v(*pos)); d.update(kw); return d
 def start(id, note, pos, speed, yaw=0.0):
@@ -131,10 +141,17 @@ parts["jumps"] = part(elements=jel, markers=jmk, starts=jst)
 rough=[]; rst=[]
 for i,h in enumerate([0.05,0.10,0.19,0.30,0.375,0.50]):
     rough.append(solid("kerb_h%02d"%round(h*100) if round(h*100)!=38 else "kerb_h38","concrete",-48,-36,-177+20*i,-171+20*i,h))
-def hump(id,h,z):
-    return prism(id,"dirt",12,[(-2,-0.5),(2,-0.5),(2,0),(0.5,h),(-0.5,h),(-2,0)],(-60,0,z))
+# The three humps stand 16 m apart, less than two PATCH, so they are paved with one strip of dirt as wide as they are:
+# PATCH before the first and after the last, and the ground between two of them.
+HX0, HX1 = -66, -54
+rough.append(ground("hump_fore","dirt",HX0,HX1,-182-PATCH,-182))
 for h,z in [(0.05,-180),(0.10,-160),(0.15,-140)]:
-    rough.append(hump("hump_h%02d"%round(h*100),h,z))
+    rough += crest("hump_h%02d"%round(h*100),"dirt",HX0,HX1,z-2,1.5,1.0,1.5,h)    # centred on z, 4 m long
+rough.append(ground("hump_fill_1","dirt",HX0,HX1,-178,-162))
+rough.append(ground("hump_fill_2","dirt",HX0,HX1,-158,-142))
+rough.append(ground("hump_aft","dirt",HX0,HX1,-138,-138+PATCH))
+# The washboards stay shapes of their own on the base: each is 16 or 12 ridges a metre or two apart, and paved with the
+# dirt between them they make a mesh of 64 or 48 slabs that a wheel cannot be rolled over in the time a test has.
 rough.append(prism("w1_ridge","dirt",12,[(-0.25,-0.5),(0.25,-0.5),(0.25,0),(0.1,0.05),(-0.1,0.05),(-0.25,0)],(-60,0,-120),repeat=dict(count=16,step=v(0,0,1.2))))
 rough.append(prism("w2_ridge","dirt",12,[(-0.4,-0.5),(0.4,-0.5),(0.4,0),(0.15,0.08),(-0.15,0.08),(-0.4,0)],(-60,0,-90),repeat=dict(count=12,step=v(0,0,2.4))))
 rng=random.Random(3)
@@ -149,18 +166,24 @@ for i in range(36):
     half=(px/2,0.3,pz/2)
     rough.append(box("rubble_%02d"%(i+1),"rubble_rock",half,(x,top-highest(half,rot),z),rotation_deg=v(*rot)))
 # causeway
+#   The first and the last bank are paved with the ramp that meets them and the dirt before or after it; the banks
+#   between stand apart across the gaps.
 z=-190.0; W=12
-rough.append(prism("cause_up","concrete",W,[(0,-0.5),(5,-0.5),(5,0.6),(0,0)],(-96,0,z))); z+=5
+rough.append(ground("cause_fore","dirt",-102,-90,z-PATCH,z))
+rough.append(prism("cause_up","concrete",W,[(0,-0.5),(5,-0.5),(5,0.6),(0,0)],(-96,0,z),paved=True)); z+=5
 for i,gap in enumerate([0.4,0.75,1.5,3.0,None]):
-    rough.append(solid("cause_bank_%d"%(i+1),"concrete",-102,-90,z,z+8,0.6)); z+=8
+    rough.append(solid("cause_bank_%d"%(i+1),"concrete",-102,-90,z,z+8,0.6,**(dict(paved=True) if i in (0,4) else {}))); z+=8
     if gap: z+=gap
-rough.append(prism("cause_down","concrete",W,[(0,-0.5),(5,-0.5),(5,0),(0,0.6)],(-96,0,z)))
-# ledges
+rough.append(prism("cause_down","concrete",W,[(0,-0.5),(5,-0.5),(5,0),(0,0.6)],(-96,0,z),paved=True))
+rough.append(ground("cause_aft","dirt",-102,-90,z+5,z+5+PATCH))
+# ledges: each ramp and its top are paved, with the dirt before the ramp. The ledges stand 6 m apart, so the dirt
+# between one top and the next ramp is all there is: it is paved with that ramp
 z=-195.0
 for H,run in [(0.5,2.5),(1.0,5),(2.0,10),(4.0,20)]:
     tag="ledge_%02d"%round(H*10)
-    rough.append(prism(tag+"_ramp","concrete",14,[(0,-0.5),(run,-0.5),(run,H),(0,0)],(-114,0,z)))
-    rough.append(solid(tag+"_top","concrete",-121,-107,z+run,z+run+14,H))
+    rough.append(ground(tag+"_fore","dirt",-121,-107,z-(PATCH if H==0.5 else 6),z))
+    rough.append(prism(tag+"_ramp","concrete",14,[(0,-0.5),(run,-0.5),(run,H),(0,0)],(-114,0,z),paved=True))
+    rough.append(solid(tag+"_top","concrete",-121,-107,z+run,z+run+14,H,paved=True))
     rst.append(start("s5b_"+tag,"standing approach to the %.1f m ledge"%H,(-114,0,z-3),3.0))
     z+=run+14+6
 rst += [start("s5b_kerbs_slow","15 km/h at the kerb ladder",(-42,0,-197),4.2),
@@ -174,8 +197,8 @@ parts["rough"] = part(elements=rough, starts=rst)
 # grades
 gr=[]; gst=[]
 for i,(g,rise,run) in enumerate([(5,1.0,20),(10,2.0,20),(20,2.0,10),(30,2.1,7),(45,2.25,5),(60,3.0,5),(100,3.0,3)]):
-    L=2*run+6
-    gr.append(prism("hill_g%02d"%g if g<100 else "hill_g100","dirt",12,[(0,-0.5),(L,-0.5),(L,0),(run+6,rise),(run,rise),(0,0)],(-42-16*i,0,0)))
+    L=2*run+6; x=-42-16*i; tag="hill_g%02d"%g if g<100 else "hill_g100"
+    gr += [ground(tag+"_fore","dirt",x-6,x+6,-PATCH,0), *crest(tag,"dirt",x-6,x+6,0,run,6,run,rise), ground(tag+"_aft","dirt",x-6,x+6,L,L+PATCH)]
     gst.append(start("s5b_hill_g%02d"%g if g<100 else "s5b_hill_g100","standing start 40 m before the %d%% hill"%g,(-42-16*i,0,-40),0.0))
 for g,(xo,rise) in zip([10,20,30],[(-40,1.2),(-64,2.4),(-88,3.6)]):
     gr.append(prism("cross_g%d"%g,"dirt",40,[(0,-0.5),(16,-0.5),(16,rise),(12,rise),(0,0)],(xo,0,90),rotation_deg=v(0,90,0)))

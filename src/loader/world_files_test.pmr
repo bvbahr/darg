@@ -63,9 +63,10 @@ let SLIDE_WITHIN = 0.10
     course_world::destroy(world)
 }
 
-// The regions the shipped course is paved in: the straight, the pad and the rollover's run, and the jumps' two
-// approaches with their kickers and the first jump's table, downramp and landing.
-let PAVED_REGIONS = 6
+// The regions the shipped course is paved in: the straight, the pad and the rollover's run; the jumps' two approaches
+// with their kickers and the first jump's table, downramp and landing; and the slopes' ground with each slope: the seven
+// hills, the humps' one, the causeway's two ends and the four ledges.
+let PAVED_REGIONS = 20
 
 #alloc fn test_the_shipped_course_has_ground_everywhere_and_no_two_surfaces_at_one_height() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
@@ -275,21 +276,35 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
 // rails stand off the paving, so no wheel crosses from mesh to a shape of its own.
 let ABUTMENT_COUNT = 0
 
-// The jumps' kickers, table and downramp are paved, each in the region of the approach or the landing it meets: the
-// flag in the content takes, as a marked shape that finds no slab to weld to would be built apart without a word.
-#alloc fn test_the_shipped_jumps_are_paved_with_their_approaches_and_landings() {
+// Every shape the course marks paved is in a region, with the slab it meets: the flag in the content takes, as a marked
+// shape that finds no slab to weld to would be built apart without a word. They are the jumps' kickers, table and
+// downramp, and each slope's ramps and tops (JUMPS_MARKED and SLOPES_MARKED).
+#alloc fn test_every_shape_the_course_marks_paved_is_in_a_region() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let course  = shipped(&mut allocator)
     let regions = paving::regions_of(&course, &mut allocator)
-    let mut marked = 0
+    let mut jumps  = 0
+    let mut slopes = 0
     for index, element in course.elements {
         if not element.paved then continue
-        set marked += 1
+        if element.id.starts_with("j") {
+            set jumps += 1
+        } else {
+            set slopes += 1
+        }
         assert(regions.contains_where({ region => region.elements.contains(index) }), "${element.id} is paved")
     }
-    assert(marked == 4)
+    assert(jumps == JUMPS_MARKED)
+    assert(slopes == SLOPES_MARKED)
 }
+
+// What the course marks paved: the jumps' two kickers, the first's table and its downramp; and of the slopes (the
+// hills, humps, causeway and ledges), seven hills of an up ramp, a top and a down ramp, three humps of the same, the
+// causeway's two ramps and its first and last bank, and the four ledges' ramp and top. The washboards' ridges and the
+// cross slopes are not paved.
+let JUMPS_MARKED  = 4
+let SLOPES_MARKED = (7 * 3) + (3 * 3) + 4 + (4 * 2)
 
 #alloc fn test_no_shipped_paved_slab_meets_a_shape_of_its_own_at_its_height() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
@@ -465,11 +480,13 @@ fn element_named(course: course::Course, id: Str) -> int {
     panic("the course has no element ${id}")
 }
 
-// The regions of `course` that hold a shape the course marks paved: the jumps' meshes.
+// The regions of `course` that hold a shape of a jump (the ids of content/course/jumps.json begin with j) the course
+// marks paved: the jumps' meshes, whose edge with the base is a curb. The slopes' meshes lie at the base's height, and
+// are measured at crossings_test.
 fn marked_regions(allocator: *mut mem::Allocator, course: *course::Course) -> Array[paving::Region] {
     let all = paving::regions_of(course, mut allocator)
     return all.iter().filter_into_array(mut allocator, { region =>
-        region.elements.contains_where({ i => course.elements[i].paved })
+        region.elements.contains_where({ i => course.elements[i].paved and course.elements[i].id.starts_with("j") })
     })
 }
 
