@@ -173,6 +173,27 @@ fn add_slab(s: Scenario, center: float3, half_extents: float3, friction: f32, ro
     return body;
 }
 
+// How high a slab's top stands over the ground's, so a wheel is on a slab or on the ground and never both.
+let SLAB_RAISE: f32 = 0.002;
+
+// Two slabs meeting at x = 0, the left (+x) of friction `left` and the right (-x) of `right`, over the ground from
+// `from_z` to `to_z`. The bodies are returned for a test that changes a friction on the way.
+fn add_split(s: Scenario, left: f32, right: f32, from_z: f32, to_z: f32) -> physics::Body[2] {
+    let middle = 0.5 * (from_z + to_z);
+    let half = float3 { 20.0, 0.5, 0.5 * (to_z - from_z) };
+    return [add_slab(s, float3 { 20.0, -0.5 + SLAB_RAISE, middle }, half, left, physics::quat_identity),
+            add_slab(s, float3 { -20.0, -0.5 + SLAB_RAISE, middle }, half, right, physics::quat_identity)];
+}
+
+// The game's step over a ground of no friction of its own. A slab stands 2 mm above the ground, but the solver's
+// speculative contacts reach further than that, so a ground with grip leaks its grip through the slab's:
+// the slabs carry all the friction a split-grip scenario has.
+fn slabs_only() -> Config {
+    var config = the_games();
+    config.ground_friction = 0.0;
+    return config;
+}
+
 // A static ridge across the road: a triangular prism `length` along z from `z`, `height` high at the middle
 // and `half_width` either side of x = 0. Its base is sunk a little so it never meets the ground edge on.
 fn add_ridge(s: Scenario, z: f32, length: f32, height: f32, half_width: f32) -> physics::Body {
@@ -349,7 +370,7 @@ fn rolling_in_gear(r: rig::Rig, config: Config, speed: f32, gear: i64) -> Scenar
 
 // The held-speed controller: the throttle for a car going `speed` over the ground that is to hold `target`,
 // each m/s short of it opening the throttle by SPEED_GAIN.
-let SPEED_GAIN: f32 = 0.6;
+let SPEED_GAIN: f32 = 1.5;
 
 fn held_throttle(target: f32, speed: f32) -> f32 {
     return clamp(SPEED_GAIN * (target - speed), 0.0, 1.0);

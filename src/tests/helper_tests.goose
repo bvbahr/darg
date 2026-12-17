@@ -67,7 +67,7 @@ fn holds_a_speed(r: rig::Rig) {
     // The same trace against a target it does not hold is reported, not skipped.
     harness::check("helpers: a speed not held is seen to stray by more than the tolerance",
                    motion::speed_error(trace, 25.0, 1.0, 3.0) > motion::HELD_SPEED_TOLERANCE);
-    harness::near("helpers: the controller's throttle 1 m/s short", scenario::held_throttle(20.0, 19.0), scenario::SPEED_GAIN, 0.0001);
+    harness::near("helpers: the controller's throttle half a m/s short", scenario::held_throttle(20.0, 19.5), 0.5 * scenario::SPEED_GAIN, 0.0001);
     harness::check("helpers: the controller's throttle is held to its range",
                    scenario::held_throttle(20.0, 0.0) == 1.0 && scenario::held_throttle(20.0, 30.0) == 0.0);
 }
