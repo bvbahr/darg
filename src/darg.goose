@@ -167,7 +167,7 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
     // Driving, the devices drive the 4x4 and the follow camera trails it; inspecting, they fly the free
     // camera and the 4x4 is left idle.
     var inspecting = false;
-    var steer = bindings::KeySteer { value: 0.0 };
+    var steer = bindings::centred();
     var pause = stepper::Pause { resuming: false };
     var held = host::held();
     while gfx::frame() {
@@ -188,7 +188,7 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         let source = host::source(scripted, frame, inspecting);
         let scripted_cmd = if source == host::Source.Script { script::command_at(session.script, pace.frame) } else { command::IDLE };
         let devices_cmd = if source == host::Source.Devices {
-            bindings::to_command(devices::poll(), t.input, steer, car::speed(world.car), seconds as f32)
+            bindings::to_command(devices::poll(), t.input, steer, sim::feedback(world), seconds as f32)
         } else {
             command::IDLE
         };

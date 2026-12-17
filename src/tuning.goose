@@ -33,6 +33,10 @@ enum Differential { Open, Locked }
 // and no downshift under throttle follows an upshift for `post_upshift_hold_s` of engaged drive.
 struct AntiHunting { wheelspin_ratio: f32, wheelspin_margin_ms: f32, post_upshift_hold_s: f32, wheelspin_inhibit_max_s: f32 }
 
+// What the steering aid (bindings.goose) steers for: nothing, the keys' steer alone (the stick stays the driver's
+// own), or the keys' and the stick's together.
+enum SteeringAid { Off, Keys, Both }
+
 struct Vehicle {
     blueprint:        Name,  // a blueprint of skelly's registry
     start:            Name,  // a start of the course
@@ -57,6 +61,9 @@ struct Input {
     steer_seconds:    f32,    // a held key turns from centre to full lock in this time
     centre_seconds:   f32,    // a released key returns from full lock to centre in this time
     half_lock_speed:  f32,    // m/s at which a held key reaches half the lock
+    steering_aid:     SteeringAid,
+    aid_window:       f32,    // degrees either side of the front axle's course that the aid lets the wheels be steered to
+    aid_speed:        f32,    // m/s of forward speed above which the aid is live
 }
 
 struct Tuning { step_hz: i64, gravity: float3, vehicle: Vehicle, input: Input }
@@ -71,7 +78,11 @@ let BRAKE_SCALE_KEYS = ["front", "rear"];
 let STEERING_KEYS = ["hertz", "damping_ratio", "max_torque"];
 let ANTI_HUNTING_KEYS = ["wheelspin_ratio", "wheelspin_margin_ms", "post_upshift_hold_s", "wheelspin_inhibit_max_s"];
 let HOLD_KEYS = ["hertz", "damping_ratio"];
-let INPUT_KEYS = ["stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed"];
+let INPUT_KEYS = ["stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed",
+                   "steering_aid", "aid_window", "aid_speed"];
+
+// The widest window the aid takes: past it the wheels could be steered across the whole of the road ahead.
+let MAX_AID_WINDOW_DEGREES: f32 = 90.0;
 
 // Reads and validates the file at `path`. The error is empty on success.
 fn read(path: const u8[:]) -> Tuning, u8[] {
@@ -188,7 +199,20 @@ fn parse_input(i: json::Node&, scope: const u8[:]) -> Input {
         steer_seconds:    content::positive(i, scope, "steer_seconds"),
         centre_seconds:   content::positive(i, scope, "centre_seconds"),
         half_lock_speed:  content::positive(i, scope, "half_lock_speed"),
+        steering_aid:     steering_aid(i, scope),
+        aid_window:       content::between(i, scope, "aid_window", 0.0, MAX_AID_WINDOW_DEGREES),
+        aid_speed:        content::non_negative(i, scope, "aid_speed"),
     };
+}
+
+// The steering aid `input.steering_aid` names, "off", "keys" or "both".
+fn steering_aid(i: json::Node&, scope: const u8[:]) -> SteeringAid {
+    let text, ok = json::as_string(content::member(i, scope, "steering_aid"));
+    guard ok else { exception::throw(str(scope, "steering_aid must be \"off\", \"keys\" or \"both\"")); }
+    if text == "off" { return SteeringAid.Off; }
+    if text == "keys" { return SteeringAid.Keys; }
+    if text == "both" { return SteeringAid.Both; }
+    exception::throw(str(scope, "steering_aid must be \"off\", \"keys\" or \"both\", got \"", text, "\""));
 }
 
 // A true or false.

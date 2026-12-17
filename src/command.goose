@@ -13,3 +13,10 @@ namespace command;
 struct Command { throttle: f32, brake: f32, handbrake: f32, steer: f32, reset: bool }
 
 let IDLE = Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: false };
+
+// What the simulation tells the input side after each step, the one way back across the boundary: the input side
+// reads it to shape the next command and the simulation never reads the input side's own state. `speed` is the
+// forward speed in m/s, negative reversing; `front_course` the angle of the front axle's velocity from the chassis's
+// forward in its ground plane, in radians, left positive; `front_grounded` whether any front wheel is grounded; and
+// `lock` the angle of a wheel on the car's centreline at full lock, in radians.
+struct Feedback { speed: f32, front_course: f32, front_grounded: bool, lock: f32 }

@@ -52,7 +52,7 @@ struct Host {
     clock: stepper::Stepper,
     pace:  stepper::Paced,
     pause: stepper::Pause,
-    steer: bindings::KeySteer,
+    steer: bindings::Steer,
     held:  host::Held,
     input: tuning::Input,
     steps: i64,
@@ -71,7 +71,7 @@ fn host_frame(h: Host&, scripted: bool, focused: bool, reported: f64, down: bool
     let frame = stepper::frame(h.pause, scripted, focused, reported);
     let source = host::source(scripted, frame, false);
     let devices = if source == host::Source.Devices {
-        bindings::to_command(keys(down), h.input, h.steer, car::speed(h.world.car), frame.seconds as f32)
+        bindings::to_command(keys(down), h.input, h.steer, sim::feedback(h.world), frame.seconds as f32)
     } else {
         command::IDLE
     };
@@ -161,7 +161,7 @@ fn a_paused_host_keeps_the_command_it_last_stepped() {
 fn a_host(t: tuning::Tuning, c: const course::Course&, start: i64) -> Host {
     return Host { clock: stepper::create(STEP_HZ),
                   pace:  stepper::paced(STEP_HZ, 60), pause: stepper::Pause { resuming: false },
-                  steer: bindings::KeySteer { value: 0.0 }, held: host::held(), input: t.input, steps: 0, last: command::IDLE,
+                  steer: bindings::centred(), held: host::held(), input: t.input, steps: 0, last: command::IDLE,
                   world: sim::create(t, c, fixtures::the_4x4(), fixtures::chassis_boxes(), start) };
 }
 
@@ -261,19 +261,27 @@ let INPUT = tuning::Input {
     steer_seconds:    0.5,
     centre_seconds:   0.25,
     half_lock_speed:  20.0,
+    steering_aid:     tuning::SteeringAid.Off,
+    aid_window:       3.0,
+    aid_speed:        3.0,
 };
 let FRAME: f32 = 1.0 / 60.0;
 
+// What the car says of itself going straight at `speed` on the ground, its wheels' lock half a radian.
+fn at_speed(speed: f32) -> command::Feedback {
+    return command::Feedback { speed: speed, front_course: 0.0, front_grounded: true, lock: 0.5 };
+}
+
 // One frame of `r` from a centred keyboard steer, standing still.
 fn once(r: bindings::Readings) -> command::Command {
-    var held = bindings::KeySteer { value: 0.0 };
-    return bindings::to_command(r, INPUT, held, 0.0, FRAME);
+    var held = bindings::centred();
+    return bindings::to_command(r, INPUT, held, at_speed(0.0), FRAME);
 }
 
 // The keyboard's steer after `frames` frames of `r` at `speed`, from `held`.
-fn steer_after(r: bindings::Readings, held: bindings::KeySteer&, speed: f32, frames: i64) -> f32 {
+fn steer_after(r: bindings::Readings, held: bindings::Steer&, speed: f32, frames: i64) -> f32 {
     var last: f32 = 0.0;
-    for _ in frames { last = bindings::to_command(r, INPUT, held, speed, FRAME).steer; }
+    for _ in frames { last = bindings::to_command(r, INPUT, held, at_speed(speed), FRAME).steer; }
     return last;
 }
 
@@ -308,7 +316,7 @@ fn bindings_merge_devices() {
 // A held key turns to the lock over the steering time, less of it at speed, and lets go faster.
 fn keys_steer_at_a_rate() {
     let right = bindings::Readings { right: true, .. };
-    var held = bindings::KeySteer { value: 0.0 };
+    var held = bindings::centred();
     let first = steer_after(right, held, 0.0, 1);
     harness::check("one frame of a steer key turns one frame's share of the lock", abs(first - FRAME / INPUT.steer_seconds) < TOLERANCE);
     let halfway = steer_after(right, held, 0.0, 14);
@@ -317,10 +325,11 @@ fn keys_steer_at_a_rate() {
     harness::check("let go, it is back at centre in the centring time",
                    abs(steer_after(bindings::Readings { .. }, held, 0.0, 15)) < TOLERANCE);
 
-    var fast = bindings::KeySteer { value: 0.0 };
+    var fast = bindings::centred();
     harness::check("at the half-lock speed a held key reaches half the lock",
                    abs(steer_after(right, fast, INPUT.half_lock_speed, 120) - 0.5) < TOLERANCE);
-    var across = bindings::KeySteer { value: 1.0 };
+    var across = bindings::centred();
+    across.value = 1.0;
     let flicked = steer_after(bindings::Readings { left: true, .. }, across, 0.0, 1);
     harness::check("turning the other way it leaves the lock at the centring rate",
                    abs(flicked - (1.0 - FRAME / INPUT.centre_seconds)) < TOLERANCE);

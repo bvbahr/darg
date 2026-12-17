@@ -9,6 +9,7 @@
 
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
+import tests.aid_tests;
 import tests.assembly_tests;
 import tests.baseline_tests;
 import tests.brake_tests;
@@ -63,6 +64,7 @@ fn modules() {
     harness::module("pose_tests", pose_tests::run);
     harness::module("prop_tests", prop_tests::run);
     harness::module("input_tests", input_tests::run);
+    harness::module("aid_tests", aid_tests::run);
     harness::module("free_camera_tests", free_camera_tests::run);
     harness::module("g4b_tests", g4b_tests::run);
     harness::module("gearbox_tests", gearbox_tests::run);

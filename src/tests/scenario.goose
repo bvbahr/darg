@@ -9,6 +9,7 @@ namespace scenario;
 
 import bindings;
 import car;
+import command;
 import course;
 import engine;
 import frame;
@@ -394,25 +395,75 @@ fn run_holding_speed(s: Scenario&, target: f32, steer: f32, seconds: f32) -> Sam
     return trace;
 }
 
-// Steps for `seconds` through the shipped path from the devices to the car: `readings` held, turned into a
-// command by the bindings once a frame of `frame_hz`, and each step's controls made of it by `sim::controls`.
-// The frames are cut into the step's own whole steps as the paced playback does (stepper::paced), so a frame
-// rate that does not divide the step rate still runs every step. A `hold` over 0 sets each step's throttle
-// to hold that planar speed. Records every step, the starting state first.
-fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold: f32, frame_hz: i64,
-             seconds: f32) -> Sample[>..] {
+// The devices' readings from `at` seconds until the next press.
+struct Press { at: f32, readings: bindings::Readings }
+
+// A run through the shipped path from the devices to the car (`run_driven`): the presses; a `hold` over 0 sets each
+// step's throttle to hold that planar speed, until `hold_until` seconds, when the throttle is off; at `drop_at`
+// seconds, if not negative, the ground's friction becomes `drop_friction`; frames of `frame_hz`; and `seconds` long.
+struct Drive {
+    hold:          f32        = 0.0,
+    hold_until:    f32        = 1.0e9,
+    drop_at:       f32        = -1.0,
+    drop_friction: f32        = 0.0,
+    frame_hz:      i64        = 60,
+    seconds:       f32        = 1.0,
+    presses:       Press[>..] = [],
+}
+
+// What one frame of the bindings read and gave, with the steering they moved: the time it began, the feedback it
+// was given, its readings, the held steer before it and after it, the front axle's course the aid remembered and
+// whether it had seen ground, and the command.
+struct Frame {
+    time:     f32,
+    feedback: command::Feedback,
+    readings: bindings::Readings,
+    before:   f32,
+    after:    f32,
+    course:   f32,
+    seen:     bool,
+    command:  command::Command,
+}
+
+// The readings held at `seconds` by `presses`: none before the first.
+fn readings_at(presses: Press[:], seconds: f32) -> bindings::Readings {
+    var held = bindings::Readings { .. };
+    for p in presses {
+        if p.at <= seconds + 1.0e-4 { held = p.readings; }
+    }
+    return held;
+}
+
+// Steps through the shipped path from the devices to the car: the drive's readings turned into a command by the
+// bindings once a frame, and each step's controls made of it by `sim::controls`. The frames are cut into the step's
+// own whole steps as the paced playback does (stepper::paced), so a frame rate that does not divide the step rate
+// still runs every step. Records every step, the starting state first, and every frame into `frames`.
+fn run_driven(s: Scenario&, t: tuning::Tuning, drive: Drive, frames: Frame[>..]&) -> Sample[>..] {
     guard round(1.0 / s.config.step) as i64 == t.step_hz else {
         abort(str("the scenario steps at ", 1.0 / s.config.step, " Hz, the tuning at ", t.step_hz));
     }
     var trace: Sample[>..] = [];
     trace.push(sample(s));
-    var keys = bindings::KeySteer { value: 0.0 };
+    var steering = bindings::centred();
     var reversing = false;
-    var pace = stepper::paced(t.step_hz, frame_hz);
-    for _ in round(seconds * frame_hz) as i64 {
-        var cmd = bindings::to_command(readings, t.input, keys, car::speed(s.car), 1.0 / frame_hz);
+    var dropped = false;
+    var pace = stepper::paced(t.step_hz, drive.frame_hz);
+    for k in round(drive.seconds * drive.frame_hz) as i64 {
+        let at = k / drive.frame_hz as f32;
+        let readings = readings_at(drive.presses, at);
+        let feedback = car::feedback(s.car, sub_step(s));
+        let before = steering.value;
+        var cmd = bindings::to_command(readings, t.input, steering, feedback, 1.0 / drive.frame_hz);
+        frames.push(Frame { time: at, feedback: feedback, readings: readings, before: before, after: steering.value,
+                            course: steering.course, seen: steering.seen, command: cmd });
         for _ in stepper::advance_paced(pace) {
-            if hold > 0.0 { cmd.throttle = held_throttle(hold, planar_speed(s)); }
+            if drive.drop_at >= 0.0 && !dropped && time(s) >= drive.drop_at - 1.0e-4 {
+                for shape in physics::shapes(s.ground) { physics::set_friction(shape, drive.drop_friction); }
+                dropped = true;
+            }
+            if drive.hold > 0.0 {
+                cmd.throttle = if time(s) >= drive.hold_until - 1.0e-4 { 0.0 } else { held_throttle(drive.hold, planar_speed(s)) };
+            }
             let driven = sim::controls(cmd, planar_speed(s), reversing, t.vehicle.reverse_below);
             reversing = driven.reversing;
             step(s, driven.controls);
@@ -420,6 +471,13 @@ fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold
         }
     }
     return trace;
+}
+
+// The same with `readings` held throughout and the speed `hold` held, the frames not kept.
+fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold: f32, frame_hz: i64,
+             seconds: f32) -> Sample[>..] {
+    var frames: Frame[>..] = [];
+    return run_driven(s, t, Drive { presses: [Press { at: 0.0, readings: readings }], hold: hold, frame_hz: frame_hz, seconds: seconds, .. }, frames);
 }
 
 // The game's sim on the course `c`, its car of rig `r` at the start named `id`, rolling at the start's speed in

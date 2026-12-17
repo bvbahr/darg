@@ -142,6 +142,11 @@ fn step(s: Sim&, cmd: command::Command) {
     s.tick++;
 }
 
+// What the car tells the input side as the last step left it (car::feedback).
+fn feedback(s: Sim&) -> command::Feedback {
+    return car::feedback(s.car, 1.0 / (s.tuning.step_hz * SUB_STEPS));
+}
+
 // Notes the forward acceleration the step just taken came to, from the forward speed it began at to the one it
 // ended at over `seconds`, in the ring of the latest ACCELERATION_SECONDS of them.
 fn record_acceleration(s: Sim&, seconds: f32) {

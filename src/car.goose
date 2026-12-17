@@ -8,6 +8,7 @@
 
 namespace car;
 
+import command;
 import coupling;
 import engine;
 import frame;
@@ -390,4 +391,25 @@ fn read(car: Car, sub_step: f32) -> wheel::State[rig::CORNERS] {
     var states = [default<wheel::State>(); rig::CORNERS];
     for i in rig::CORNERS { states[i] = wheel::read(car.wheels[i], sub_step); }
     return states;
+}
+
+// The front axle's course: the angle of the velocity of the point midway between the front wheels from the chassis's
+// forward, in the chassis's ground plane, left positive. The wheels' hubs stand for the point.
+fn front_course(car: Car) -> f32 {
+    let v = (physics::linear_velocity(car.wheels[rig::FRONT_LEFT].body) + physics::linear_velocity(car.wheels[rig::FRONT_RIGHT].body)) * 0.5;
+    let q = physics::transform(car.chassis).q;
+    let up = physics::rotate(q, frame::UP);
+    let planar = v - up * dot(v, up);
+    return atan2(dot(planar, physics::rotate(q, frame::LEFT)), dot(planar, physics::rotate(q, frame::FORWARD)));
+}
+
+// What the car tells the input side after a step whose solver sub-steps were `sub_step` seconds long.
+fn feedback(car: Car, sub_step: f32) -> command::Feedback {
+    let states = read(car, sub_step);
+    return command::Feedback {
+        speed:          speed(car),
+        front_course:   front_course(car),
+        front_grounded: states[rig::FRONT_LEFT].grounded || states[rig::FRONT_RIGHT].grounded,
+        lock:           car.rig.steering.centre_lock,
+    };
 }

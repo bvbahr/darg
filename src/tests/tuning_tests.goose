@@ -72,6 +72,21 @@ fn run() {
             "\"trigger_deadzone\": -0.05", "input.trigger_deadzone");
     refuses(valid, "the keyboard steers in no time", "\"steer_seconds\": 0.5", "\"steer_seconds\": 0.0",
             "input.steer_seconds");
+    harness::check("the fixture's steering aid is off, its window 3 degrees and its speed 3 m/s",
+                   t.input.steering_aid == tuning::SteeringAid.Off && t.input.aid_window == 3.0 && t.input.aid_speed == 3.0);
+    harness::check("the shipped steering aid is off until the decided default is shipped, its window 3 degrees and its speed 3 m/s",
+                   shipped.input.steering_aid == tuning::SteeringAid.Off && shipped.input.aid_window == 3.0 && shipped.input.aid_speed == 3.0);
+    refuses(valid, "the steering aid is not a known one", "\"steering_aid\": \"off\"", "\"steering_aid\": \"stick\"",
+            "input.steering_aid must be \"off\", \"keys\" or \"both\", got \"stick\"");
+    refuses(valid, "the steering aid is not text", "\"steering_aid\": \"off\"", "\"steering_aid\": true", "input.steering_aid must be \"off\", \"keys\" or \"both\"");
+    refuses(valid, "the steering aid is missing", ",\n    \"steering_aid\": \"off\"", "", "input.steering_aid is missing");
+    refuses(valid, "the aid window is nothing", "\"aid_window\": 3.0", "\"aid_window\": 0.0", "input.aid_window must be between 0.0 and 90.0");
+    refuses(valid, "the aid window is a quarter turn", "\"aid_window\": 3.0", "\"aid_window\": 90.0", "input.aid_window must be between 0.0 and 90.0");
+    refuses(valid, "the aid window is negative", "\"aid_window\": 3.0", "\"aid_window\": -3.0", "input.aid_window must be between 0.0 and 90.0");
+    refuses(valid, "the aid window is not a number", "\"aid_window\": 3.0", "\"aid_window\": \"wide\"", "input.aid_window must be a number");
+    refuses(valid, "the aid window is missing", ",\n    \"aid_window\": 3.0", "", "input.aid_window is missing");
+    refuses(valid, "the aid speed is negative", "\"aid_speed\": 3.0", "\"aid_speed\": -1.0", "input.aid_speed must not be negative");
+    refuses(valid, "the aid speed is not a number", "\"aid_speed\": 3.0", "\"aid_speed\": null", "input.aid_speed must be a number");
     refuses(valid, "an input key is unknown", "\"stick_deadzone\": 0.15",
             "\"stick_deadzone\": 0.15, \"dead_zone\": 0.2", "dead_zone");
     refuses(valid, "a vehicle key is unknown", "\"reverse_below\": 1.0", "\"reverse_below\": 1.0, \"mass\": 900.0",
@@ -127,6 +142,7 @@ fn overrides(valid: u8[:]) {
     refuses_override(valid, "an unknown anti-hunting key", "{\"vehicle\": {\"anti_hunting\": {\"gain\": 1.0}}}", "vehicle.anti_hunting.gain is not a known key");
     refuses_override(valid, "a wheelspin ratio under 1", "{\"vehicle\": {\"anti_hunting\": {\"wheelspin_ratio\": 0.5}}}", "vehicle.anti_hunting.wheelspin_ratio must be at least 1");
     refuses_override(valid, "a shift interruption of a word", "{\"vehicle\": {\"shift_interruption\": \"yes\"}}", "vehicle.shift_interruption must be true or false");
+    overrides_the_steering_aid(valid, base);
     let _, empty_err = tuning::load_overridden(valid, "{}");
     harness::check("tuning override: an empty override loads", empty_err.len == 0);
 
@@ -147,6 +163,31 @@ fn overrides(valid: u8[:]) {
     refuses_override(valid, "not JSON", "{", "tuning override: json:");
     let _, missing_err = tuning::read_overridden(fixtures::TUNING_PATH, "src/tests/fixtures/no_such_override.json");
     harness::check("tuning override: a missing override is refused naming it", missing_err == "tuning: cannot read src/tests/fixtures/no_such_override.json");
+}
+
+// Each steering aid key, named alone in an override, takes its value and leaves the other two and the rest of the
+// input as they were; a setting is refused naming what it gets wrong.
+fn overrides_the_steering_aid(valid: u8[:], base: tuning::Tuning) {
+    for setting in [tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
+        let name: u8[>..] = if setting == tuning::SteeringAid.Keys { "keys" } else { "both" };
+        let t, err = tuning::load_overridden(valid, str("{\"input\": {\"steering_aid\": \"", name, "\"}}"));
+        harness::check(str("tuning override: the steering aid \"", name, "\" alone loads: ", err), err.len == 0);
+        harness::check(str("tuning override: the steering aid \"", name, "\" alone changes, the window, the speed and the key feel stay"),
+                       t.input.steering_aid == setting && t.input.aid_window == base.input.aid_window && t.input.aid_speed == base.input.aid_speed
+                       && t.input.steer_seconds == base.input.steer_seconds && t.input.half_lock_speed == base.input.half_lock_speed);
+    }
+    let wide, wide_err = tuning::load_overridden(valid, "{\"input\": {\"aid_window\": 5.5}}");
+    harness::check(str("tuning override: the aid window alone loads: ", wide_err), wide_err.len == 0);
+    harness::check("tuning override: the aid window alone changes, the setting and the speed stay",
+                   wide.input.aid_window == 5.5 && wide.input.steering_aid == base.input.steering_aid && wide.input.aid_speed == base.input.aid_speed);
+    let slow, slow_err = tuning::load_overridden(valid, "{\"input\": {\"aid_speed\": 0}}");
+    harness::check(str("tuning override: the aid speed alone loads, at 0: ", slow_err), slow_err.len == 0);
+    harness::check("tuning override: the aid speed alone changes, the setting and the window stay",
+                   slow.input.aid_speed == 0.0 && slow.input.steering_aid == base.input.steering_aid && slow.input.aid_window == base.input.aid_window);
+    refuses_override(valid, "a steering aid that is not known", "{\"input\": {\"steering_aid\": \"sticks\"}}", "input.steering_aid must be \"off\", \"keys\" or \"both\", got \"sticks\"");
+    refuses_override(valid, "an aid window of nothing", "{\"input\": {\"aid_window\": 0}}", "input.aid_window must be between 0.0 and 90.0");
+    refuses_override(valid, "an aid window past a quarter turn", "{\"input\": {\"aid_window\": 91}}", "input.aid_window must be between 0.0 and 90.0");
+    refuses_override(valid, "a negative aid speed", "{\"input\": {\"aid_speed\": -2}}", "input.aid_speed must not be negative");
 }
 
 let HUNTING_KEYS = ["wheelspin_ratio", "wheelspin_margin_ms", "post_upshift_hold_s", "wheelspin_inhibit_max_s"];

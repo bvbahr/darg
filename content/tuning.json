@@ -24,6 +24,9 @@
     "trigger_deadzone": 0.05,
     "steer_seconds": 0.35,
     "centre_seconds": 0.2,
-    "half_lock_speed": 20.0
+    "half_lock_speed": 20.0,
+    "steering_aid": "off",
+    "aid_window": 3.0,
+    "aid_speed": 3.0
   }
 }
