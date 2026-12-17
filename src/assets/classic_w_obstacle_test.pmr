@@ -36,7 +36,7 @@ let LOAD_ARENA = 128 * mem::MB
 
 // The strip of 2 cm at 25 m/s is crossed and the car comes out finite and upright, at 60 Hz in 4 sub-steps. Its speed share
 // is recorded there and judged at the rate the game ships at.
-#alloc fn test_the_4x4_at_25_metres_a_second_crosses_a_strip_of_two_centimetres() {
+#alloc fn test_the_4x4_at_25_metres_a_second_crosses_a_strip_of_two_centimetres_at_sixty_hertz() {
     let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
@@ -61,7 +61,7 @@ let LOAD_ARENA = 128 * mem::MB
 
 // The 4x4 of the game at 8 m/s into a step of 0.25 m ends as one of DESIGN's outcomes, at 60 Hz in 4 sub-steps, with
 // continuous collision on and off.
-#alloc fn test_the_4x4_at_8_metres_a_second_ends_as_an_outcome_on_a_step_of_a_quarter_metre() {
+#alloc fn test_the_4x4_at_8_metres_a_second_ends_as_an_outcome_on_a_step_of_a_quarter_metre_with_continuous_collision() {
     let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
