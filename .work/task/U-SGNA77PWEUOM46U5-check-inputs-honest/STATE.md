@@ -62,3 +62,4 @@ Both review findings were low in round 3 of the faster-precommit task (U-ZEKIULM
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 check traces each step under strace and refuses an undeclared open; the snapshot flag is dropped from the steps' environment; check-test's docstring names its sections
+- 2026-12-17 an open through a link counts under the name it was given as well as its target, so an unnamed link is refused; a regression retargets one

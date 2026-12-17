@@ -483,6 +483,14 @@ def reading_of_the_trace():
     got = check.opened("\n".join(interleaved) + "\n", start)
     say(got == wanted, "an open split by another thread's chdir is read from the file it returned, else the directory it named", f"got {sorted(got)}, wanted {sorted(wanted)}")
 
+    # Opened through a link, the name it was given counts as well as the file it led to: the key hashes the link and
+    # not its target, so a link nobody named could be retargeted unseen.
+    through_a_link = ['30 openat(AT_FDCWD</r>, "alias", O_RDONLY) = 3</r/src/a>', '30 openat(AT_FDCWD</r/src>, "a", O_RDONLY) = 3</r/src/a>']
+    got = check.opened("\n".join(through_a_link) + "\n", start)
+    say(got == {"/r/alias", "/r/src/a"}, "an open through a link is read as the name and as the file", f"got {sorted(got)}")
+    named_target = check.undeclared(got, Path("/r"), {"inputs": ["src"]}, {"excluded": [], "global": []})
+    say(named_target == ["alias"], "a link nobody names is refused though its target is named", f"got {named_target}")
+
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
     paths = {"/r/src/x", "/r/mise.toml", "/r/docs/y", "/r/.work/z", "/r/srcx/y", "/r/.git/HEAD", "/r/.mise/locks/l", "/r/.mise/other", "/elsewhere/q"}
@@ -573,15 +581,17 @@ def the_trace():
             {"name": "unnamed", "command": ["{tasks}/read", "docs/d"], "inputs": ["mise-tasks", "src"]},
             {"name": "named-in-a-directory", "command": ["{tasks}/cdread", "docs", "d"], "inputs": ["mise-tasks", "docs"]},
             {"name": "unnamed-in-a-directory", "command": ["{tasks}/cdread", "docs", "d"], "inputs": ["mise-tasks", "src"]},
+            {"name": "through-a-link", "command": ["{tasks}/read", "alias"], "inputs": ["mise-tasks", "src"]},
         ],
     }
     root = stub_tree("real-trace", steps)
+    (root / "alias").symlink_to("src/s")  # a link nobody names, to a file the step names
     config = check.load(root)
-    for step, wanted in zip(config["steps"], (0, 1, 0, 1)):
+    for step, refused in zip(config["steps"], ("", "docs/d", "", "docs/d", "alias")):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             code = check.run(step, config, root, root / "mise-tasks", program)
-        say(code == wanted and (wanted == 0 or "docs/d" in stderr.getvalue()), f"the real strace: step {step['name']} {'passes' if wanted == 0 else 'is refused'}", f"exit {code}: {stderr.getvalue()}")
+        say(code == (1 if refused else 0) and refused in stderr.getvalue(), f"the real strace: step {step['name']} {'is refused' if refused else 'passes'}", f"exit {code}: {stderr.getvalue()}")
 
 
 def main() -> int:

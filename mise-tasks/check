@@ -252,22 +252,26 @@ def opened(log: str, start: Path) -> set:
             if not argument or (name != "chdir" and "O_DIRECTORY" in argument[4]):
                 return
             descriptor, base, path = argument[1], argument[2], argument[3]
-            # What the call opened, as the kernel resolved it, is the one answer another thread's `chdir` between the
-            # call's two halves cannot change; then the directory the call named, as strace read it; the tracked one last.
-            returned = RETURNED.search(rest)
-            if returned and returned[1].startswith("/"):
+            # Both what the call opened, as the kernel resolved it (which another thread's `chdir` between the call's two
+            # halves cannot change), and the name it was given, as a link: the key hashes the link and not what it leads
+            # to. The name is resolved against the directory the call named, as strace read it, and against the tracked
+            # one only where the kernel's answer is not shown too.
+            returned = RETURNED.search(rest) if name != "chdir" else None
+            known = returned is not None and returned[1].startswith("/")
+            if known:
                 found.add(os.path.normpath(returned[1].removesuffix(" (deleted)")))
-                return
-            if descriptor in (None, "AT_FDCWD") and not (base and base.startswith("/")):
+            named_base = base is not None and base.startswith("/")
+            if descriptor in (None, "AT_FDCWD") and not named_base:
                 base = str(here[pid][0])
-            elif base is None or not base.startswith("/"):
+                named_base = not known
+            elif not named_base:
                 base = ""  # a pipe, a socket: nothing to resolve a relative path against
             if not path.startswith("/") and not base:
                 return
             full = os.path.normpath(os.path.join(base, path))
             if name == "chdir":
                 here[pid][0] = Path(full)
-            else:
+            elif named_base or not known or path.startswith("/"):
                 found.add(full)
 
     for line in log.splitlines():
