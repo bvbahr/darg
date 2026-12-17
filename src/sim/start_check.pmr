@@ -97,7 +97,8 @@ fn overlapped(course: course::Course, region: paving::Region, place: vecmath::Ve
 }
 
 // Whether the envelope, its corners about `place`, overlaps the box `plan` is of: apart along none of the axes of
-// either. The envelope is turned about y alone, so up and the four axes of the two plans are all there are.
+// either. The envelope is turned about y alone, so up and the four axes of the two plans are all there are. A ramp is
+// taken as the box under its higher end: Box3D has found the overlap, this only picks the slab the refusal names.
 fn envelope_overlaps(plan: paving::Plan, place: vecmath::Vec3, corners: [CORNERS]vecmath::Vec3) -> bool {
     let along_x = corners[1] - corners[0]
     let along_z = corners[4] - corners[0]
@@ -129,7 +130,7 @@ fn box_corners(plan: paving::Plan) -> [CORNERS]vecmath::Vec3 {
     for i in 0..CORNERS {
         set corners[i] = vecmath::Vec3(
             if i % 2 == 0 then plan.min[0] else plan.max[0],
-            if (i / 2) % 2 == 0 then plan.bottom else plan.top,
+            if (i / 2) % 2 == 0 then plan.bottom else max(plan.top, plan.top + plan.rise),
             if i / 4 == 0 then plan.min[1] else plan.max[1],
         )
     }
