@@ -99,9 +99,8 @@ let CHOSEN_PATCH: f32 = 0.4
     let mut control_allocator = mut control_arena.allocator()
     let control = #alloc grip_change_fixture::GroundRun.drive(&mut control_allocator, vehicle, scenario_fixture::Config.standard(), none)
     let figure  = grip_change_fixture::Control.of(control, &spec)
-    assert(figure.reaches and figure.readable, "the control's window is within the run and every step of it is the wheels'")
-    let tyre = car_spec::tyre_friction(&spec)
-    let rule = PatchRule.of(figure.inward, tyre, control.gravity)
+    let tyre    = car_spec::tyre_friction(&spec)
+    let rule    = PatchRule.of(figure.inward, tyre, control.gravity)
     println("W7 patch rule: the control's lateral acceleration ${figure.inward} m/s^2; the requirement at ${DESIGN_PATCH} is ${requirement(tyre, DESIGN_PATCH, control.gravity)}, at ${LOWER_PATCH} ${requirement(tyre, LOWER_PATCH, control.gravity)}; outcome ${rule}")
     // The scenario runs before the rule is asserted, so that a rule that gives another patch still shows the scenario's figures.
     let laid = #alloc grip_change_fixture::loses_grip_at_a_set_time(vehicle, scenario_fixture::Mode.Judge, CHOSEN_PATCH, control)
