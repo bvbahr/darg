@@ -13,9 +13,10 @@ import "sim/theory_fixture"
 import "sim/wheel"
 import "sim/arena_fixture"
 
-// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
-// 4x4, in a debug and a release build alike, was 318424 bytes.
-let ARENA_BYTES = arena_fixture::room_over(318424)
+// The arena of each scenario here, each from its own peak.
+let LOCK_BYTES    = arena_fixture::room_over(34408)
+let BICYCLE_BYTES = arena_fixture::room_over(318424)
+let SLIDE_BYTES   = arena_fixture::room_over(144646)
 
 // A right turn of `steer`, coasting: nothing drives or brakes.
 pub fn coasting_turn(steer: f32) -> command::Command {
@@ -32,7 +33,7 @@ let STANDSTILL_BOUND: f32    = 0.02
 
 pub #alloc fn locks_at_standstill(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(LOCK_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let commands = car::wheel_commands(&spec, coasting_turn(1.0))
@@ -82,7 +83,7 @@ fn curvature_share(run: scenario_fixture::Run, predicted: f32) -> f32 {
 
 pub #alloc fn follows_the_bicycle(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(BICYCLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let predicted = theory_fixture::bicycle_curvature(&spec, CORNER_STEER * car::full_lock_tangent(&spec))
@@ -133,7 +134,7 @@ fn first_time_yaw_reaches(trace: Array[scenario_fixture::Sample], rate: f32) -> 
 
 pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(SLIDE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let config  = scenario_fixture::Config.standard()
     let run     = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, scenario_fixture::Start(hang = 0.0, speed = LIMIT_SPEED), car::wheel_commands(&spec, coasting_turn(CORNER_STEER)), LIMIT_RUN)

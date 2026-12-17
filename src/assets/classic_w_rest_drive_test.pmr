@@ -228,7 +228,7 @@ fn judge_the_shares(vehicle: *car::Vehicle) {
 // The 4x4 centred as above, driven straight at full throttle: its heading and its line, recorded, no bound, to set beside the
 // 4x4's own (assets/step_rate_test records it at 60/4 and judges it at the shipped rate).
 #alloc fn drift_of_the_centred_4x4(config: scenario_fixture::Config) {
-    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_DRIFT_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     let control = centred(vehicle, #alloc minimum_share(&mut allocator))

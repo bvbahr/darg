@@ -9,9 +9,10 @@ import "sim/scenario_fixture"
 import "sim/wheel"
 import "sim/arena_fixture"
 
-// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
-// 4x4, in a debug and a release build alike, was 1419528 bytes.
-let ARENA_BYTES = arena_fixture::room_over(1419528)
+// The arena of each scenario here, each from its own peak.
+let COAST_BYTES  = arena_fixture::room_over(1419528)
+let RESIST_BYTES = arena_fixture::room_over(315208)
+let STEER_BYTES  = arena_fixture::room_over(291850)
 
 let COAST_SPEED: f32   = 15.0
 let COAST_SECONDS: f32 = 10.0
@@ -118,7 +119,7 @@ fn shaped(vehicle: car::Vehicle, contact: wheel::Contact, resistance: f32) -> ca
 
 // The sphere at rolling resistance zero coasts without loss or shake; the prisms, recorded, do not.
 pub #alloc fn coasts(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena  = #alloc mem::Arena.create(COAST_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     // The judgement is the settled rolling start's: ten full seconds of a car that has settled and rolled up to speed.
     let sphere = #alloc settled_coast(&mut arena, shaped(vehicle, wheel::Contact.Sphere, 0.0))
@@ -155,7 +156,7 @@ pub #alloc fn coasts(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
 // The sphere on the vehicle's own tyre, of rolling resistance r (the spec's, which a caller sets on a car whose spec has none),
 // slows the car by r g.
 pub #alloc fn resists_by_the_spec(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena  = #alloc mem::Arena.create(RESIST_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let resistance = vehicle.spec.tyre.rolling_resistance
     assert(resistance > 0.0, "W10.2 needs a tyre with a rolling resistance: the vehicle's is ${resistance}")
@@ -177,7 +178,7 @@ pub #alloc fn resists_by_the_spec(vehicle: car::Vehicle, mode: scenario_fixture:
 }
 
 pub #alloc fn steers_standing_still(vehicle: car::Vehicle) {
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(STEER_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let contacts = [wheel::Contact.Sphere, wheel::Contact.Prism(sides = 32), wheel::Contact.Prism(sides = 16)]
     for contact in contacts {

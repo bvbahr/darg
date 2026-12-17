@@ -10,9 +10,10 @@ import "sim/scenario_fixture"
 import "sim/wheel"
 import "sim/arena_fixture"
 
-// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
-// 4x4, in a debug and a release build alike, was 440008 bytes.
-let ARENA_BYTES = arena_fixture::room_over(440008)
+// The arena of each scenario here, each from its own peak.
+let WALL_BYTES  = arena_fixture::room_over(128008)
+let STRIP_BYTES = arena_fixture::room_over(128008)
+let STEP_BYTES  = arena_fixture::room_over(440008)
 
 let WALL_SPEED: f32       = 25.0
 let WALL_AT: f32          = 20.0
@@ -111,7 +112,7 @@ fn sphere_depth_in(obstacle: Obstacle, centre: vecmath::Vec3, radius: f32) -> f3
 // The wall: with continuous collision nothing gets past its far face, and the car is stopped at its near; without, the chassis
 // goes through, which is what is recorded.
 pub #alloc fn stops_at_a_wall(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena  = #alloc mem::Arena.create(WALL_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let standing = Obstacle.wall()
     let near     = standing.centre.z - WALL_HALF
@@ -130,7 +131,7 @@ pub #alloc fn stops_at_a_wall(vehicle: car::Vehicle, mode: scenario_fixture::Mod
 
 // The strip: the car crosses it at speed and comes out finite and upright.
 pub #alloc fn crosses_a_strip(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena  = #alloc mem::Arena.create(STRIP_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let lying = Obstacle.strip()
     let trace = (#alloc drive(&mut arena, vehicle, config, lying, WALL_SPEED, SECONDS)).trace
@@ -253,7 +254,7 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
 
 // The step: the car climbs it or is stopped by it, and no tyre goes more than 5 cm into it.
 pub #alloc fn meets_a_step(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena  = #alloc mem::Arena.create(STEP_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let met = #alloc meet_a_step(&mut arena, vehicle, config)
     scenario_fixture::note("W11.3 step: the car climbed it at some step of the run", met.climbed)

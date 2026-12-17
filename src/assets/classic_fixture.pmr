@@ -14,11 +14,13 @@ import "sim/rig"
 import "sim/step_rate_fixture"
 
 // The arena of a test that loads the rig of the fetched sources and the vehicle it derives (`w_4x4`, an Oracle's read), and
-// goes on to run a scenario in an arena of its own. The load peaks near 107 MB (L-TWFPA7QW46CPPUYG): 107428784 bytes in the
-// brake, stability, shape and tilt tests, 107434088 in the rest and drive tests and 107436584 in the theory tests, read
-// through `mem::usage(&arena).peak` in a debug and a release build alike. The largest sets it. A change to the vehicle's
-// assets or its loader moves it: read the peak again.
-pub let W_4X4_BYTES = arena_fixture::room_over(107436584)
+// goes on to run a scenario in an arena of its own. The load peaks near 107 MB (L-TWFPA7QW46CPPUYG), and what a test does
+// after it moves the peak by a few kilobytes, read through `mem::usage(&arena).peak` in a debug and a release build alike:
+// the drift controls of the rest and drive tests and the theory tests peak higher than the rest, so each has its own. A
+// change to the vehicle's assets or its loader moves them: read the peaks again.
+pub let W_4X4_BYTES        = arena_fixture::room_over(107428784)
+pub let W_4X4_DRIFT_BYTES  = arena_fixture::room_over(107434088)
+pub let W_4X4_THEORY_BYTES = arena_fixture::room_over(107436584)
 
 // The classic 4x4 as the fetched sources give it, for the tests that read what skelly pins: the pack's tests, and the
 // rig's, which cannot live under sim (sim reads no files) and so read the car here. They read it as the game does

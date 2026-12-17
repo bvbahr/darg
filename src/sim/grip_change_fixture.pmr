@@ -23,9 +23,9 @@ import "sim/turn_fixture"
 import "sim/wheel"
 import "sim/arena_fixture"
 
-// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
-// 4x4, in a debug and a release build alike, was 378648 bytes.
-let ARENA_BYTES = arena_fixture::room_over(378648)
+// The arena of each scenario here, each from its own peak.
+let PATCH_BYTES = arena_fixture::room_over(341816)
+let LOSS_BYTES  = arena_fixture::room_over(378648)
 
 let SPEED: f32          = 6.5
 let PATCH_FRICTION: f32 = 0.4
@@ -223,7 +223,7 @@ fn share_of_limit(window: lateral_fixture::Window, spec: *car_spec::CarSpec, gra
 
 pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(PATCH_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let config    = scenario_fixture::Config.standard()
     let curvature = curvature_of(&spec)
@@ -284,7 +284,7 @@ let SWITCHED_SECONDS: f32 = 0.8
 
 pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut arena     = #alloc mem::Arena.create(LOSS_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let config = scenario_fixture::Config.standard()
     let world  = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
