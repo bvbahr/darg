@@ -40,18 +40,22 @@ import std::math;
 
 // How deep into the tyre a course shape may reach at the spawn: a tyre standing on the ground at its start touches it, and
 // that is no overlap. A start's ground may be up to `START_GROUND_TOLERANCE` off the start's height and the tyre rests on it
-// where the standing height puts it, so the tyre may be that far in, and 0.5 mm over that keeps the float's noise from
-// refusing a start the course allows. Depth is how far inside the tyre's surface the shape's deepest point lies.
+// where the standing height puts it, so the tyre may be that far in, and 0.5 mm more (Box3D's overlap slop, below) is the band
+// in which a shape may go either way, so that none the course allows is refused. Depth is how far inside the tyre's surface the shape's deepest point lies.
 const float TYRE_DEPTH = course_world::START_GROUND_TOLERANCE + 0.0005f;
 
 // How far the spawn check's tyre is drawn in on every face (a sphere's radius, a prism's flats and ends, each by the same
-// distance) so that a shape overlaps it only where it is deeper than `TYRE_DEPTH`: the points of a convex shape further than
-// that from its surface are exactly the ones inside the shape drawn in so, in every direction at once: a rim's corner is
-// drawn in by more than the faces are, and a point there is no deeper than the faces it is nearest. Box3D's query counts shapes within its overlap slop (0.1 of the 5 mm linear slop, B3_OVERLAP_SLOP) as overlapping, so
-// they are drawn in by that much more. Box3D has no query for the depth of a shape in a hull or in the world's shapes at
-// large: a distance reads zero where shapes overlap, and the manifold calls take a hull and a triangle or a hull, not a shape
-// of the world.
-const float TYRE_DRAWN_IN = TYRE_DEPTH + 0.0005f;
+// distance d, `TYRE_DEPTH`): the points of a convex shape further than d from its surface are exactly the ones inside the
+// shape so drawn in, in every direction at once (a rim's corner is drawn in by more than the faces are, and a point there is
+// no deeper than the faces it is nearest). Box3D's query also flags what lies within its overlap slop s (0.1 of the 5 mm
+// linear slop, B3_OVERLAP_SLOP, 0.5 mm) of the drawn-in tyre, which does not widen it into the parallel body (its edges are
+// rounded) but gives the check a band:
+//  - a shape reaching deeper than d is always refused (it meets the drawn-in tyre, and its bounds, which a mesh is culled by);
+//  - a shape reaching less than d - s (2.0 mm, the ground's allowance) is always accepted;
+//  - between 2.0 and 2.5 mm the query may go either way.
+// Box3D has no query for the depth of a shape in one of its world's: a distance reads zero where shapes overlap, and the
+// manifold calls take a hull and a triangle or a hull, not a shape of the world.
+const float TYRE_DRAWN_IN = TYRE_DEPTH;
 
 // What the 4x4 is built from, read by the caller from the sources and the content: the assembly of the vehicle the
 // tuning names, its typed vehicle, and the vehicle tuning. All three are borrowed, and are not kept.
