@@ -26,7 +26,7 @@ CI runs the full check, suite and windowed build on every pull request and must 
 
 
 ## Next
-A Sonnet coder implements the brief /opt/coding/share/darg/s5/selective-checks-brief.md; astra reviews.
+Re-review of the fixes to the first review (astra FIX); then lead pushes and merges.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -36,6 +36,9 @@ A Sonnet coder implements the brief /opt/coding/share/darg/s5/selective-checks-b
 - mise run test -- drive_tests nope: prints 'unknown test module: nope' with the known names, exit 2; 'nope' alone exits 2
 - mise run test (default): all checks passed in 28 of 28 modules, 39 s, exit 0 (the brief's 210-250 s was not seen on this host)
 - CI (.github/workflows/ci.yml) unchanged in effect: mise run check, mise run test (no args), mise run build, render smoke on every pull request
+- review round: deletion-only push (stub mise that fails, never called) exits 0 without touching the toolchain; a tag of a tree is reported and skipped
+- review round: concurrent pushes to two bare remotes, one clean tip and one with a format break: the clean one pushed, the broken one blocked naming its commit, no pushed.* directory left under DARG_OUT
+- review round: mise run test -- drive_tests nope exits 2 in 2.8 s with the known names and no test run; full suite 28 of 28 modules passes, 27 s
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
