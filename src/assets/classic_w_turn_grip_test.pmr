@@ -1,0 +1,110 @@
+import "sim/grip_change_fixture"
+import "sim/scenario_fixture"
+import "sim/turn_fixture"
+import "content/car_spec"
+import "assets/classic_fixture"
+
+// W5 (steering and the limit) and W7 (a grip change mid-corner) on the 4x4 at W's variant of it (`classic_fixture::w_4x4`, rolling
+// resistance 0) at 60/4, under W's own bounds, judged: a bound the 4x4 misses fails here, and is reported, not pinned. Where nothing
+// was fetched the tests say so and pass (assets/classic_fixture).
+
+// The arena that holds the rig's derivation of the 4x4 peaked at 107.4 MB (102.4 MiB), the same in debug and release; 1.5 times
+// that is 153.7 MiB, taken up to 160. The control run's world and trace peaked at 0.38 MB; ten times that is 4 MB, for a run that
+// longer scenarios would grow. The fixtures' own arenas (16 to 64 MB) held the 4x4's runs at 0.03 to 0.38 MB: none is resized.
+let ARENA: int         = 160 * mem::MB
+let CONTROL_ARENA: int = 4 * mem::MB
+
+// ---- W5 -------------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_the_4x4_at_full_lock_from_rest_turns_the_inner_wheel_to_its_angle_and_stays_where_it_is() {
+    let mut arena     = #alloc mem::Arena.create(ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc turn_fixture::locks_at_standstill(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_in_a_slow_corner_turns_by_the_bicycles_curvature_and_rolls_outward() {
+    let mut arena     = #alloc mem::Arena.create(ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc turn_fixture::follows_the_bicycle(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_in_a_fast_corner_slides_with_the_tyres_friction_and_no_more() {
+    let mut arena     = #alloc mem::Arena.create(ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc turn_fixture::slides_at_the_limit(vehicle, scenario_fixture::Mode.Judge, turn_fixture::Expectation.Judged)
+}
+
+// ---- the patch rule ------------------------------------------------------------------------------------------------------------
+
+// DESIGN's W7 patch rule (DESIGN.md section 4, the line after the table): the requirement of a patch is 1.1 x the tyre's
+// friction x the patch's x g. If the unswitched control exceeds the requirement at 0.4, W7 keeps 0.4; if not, and it exceeds the
+// one at 0.35, W7 moves to 0.35 on the owner's word and the milestone PLAN's line moves with it; if it exceeds neither, the
+// patch is not moved again by rule and the task stops for diagnosis.
+let DESIGN_PATCH: f32  = 0.4
+let LOWER_PATCH: f32   = 0.35
+let REQUIRED_OVER: f32 = 1.1
+
+enum PatchRule {
+    Keeps,
+    Moves,
+    Neither,
+}
+
+fn requirement(tyre_friction: f32, patch: f32, gravity: f32) -> f32 {
+    return REQUIRED_OVER * tyre_friction * patch * gravity
+}
+
+fn PatchRule.of(control: f32, tyre_friction: f32, gravity: f32) -> PatchRule {
+    if control > requirement(tyre_friction, DESIGN_PATCH, gravity) {
+        return PatchRule.Keeps
+    }
+    if control > requirement(tyre_friction, LOWER_PATCH, gravity) {
+        return PatchRule.Moves
+    }
+    return PatchRule.Neither
+}
+
+// The patch a rule's outcome gives; the third outcome gives none, which no patch is.
+fn patch_of(rule: PatchRule) -> f32 {
+    return if rule == {
+        PatchRule.Keeps   => DESIGN_PATCH
+        PatchRule.Moves   => LOWER_PATCH
+        PatchRule.Neither => 0.0
+    }
+}
+
+// The patch both W7 scenarios run with on the 4x4: what the rule gives, asserted below. A 0.35 or a third outcome of the rule
+// is not put here by the task: it is the lead's, with the owner's (Q10).
+let CHOSEN_PATCH: f32 = 0.4
+
+// ---- W7 -------------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_the_4x4_on_a_patch_of_lower_grip_slides_over_it_at_its_limit_and_leaves_it_at_the_roads() {
+    let mut arena     = #alloc mem::Arena.create(ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    let laid    = #alloc grip_change_fixture::crosses_a_patch(vehicle, scenario_fixture::Mode.Judge, CHOSEN_PATCH, turn_fixture::Expectation.Judged)
+    assert(abs(laid - CHOSEN_PATCH) < 1.0e-6, "the patch of the run reads back as the chosen one")
+}
+
+#alloc fn test_the_4x4_on_a_ground_whose_friction_is_switched_mid_corner_follows_the_patch_rule_and_gives_the_next_step_the_new_grip() {
+    let mut arena     = #alloc mem::Arena.create(ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    let spec    = vehicle.spec
+    let mut control_arena     = #alloc mem::Arena.create(CONTROL_ARENA, name = "test")
+    let mut control_allocator = mut control_arena.allocator()
+    let control = #alloc grip_change_fixture::GroundRun.drive(&mut control_allocator, vehicle, scenario_fixture::Config.standard(), none)
+    let figure  = grip_change_fixture::Control.of(control, &spec)
+    assert(figure.reaches and figure.readable, "the control's window is within the run and every step of it is the wheels'")
+    let tyre = car_spec::tyre_friction(&spec)
+    let rule = PatchRule.of(figure.inward, tyre, control.gravity)
+    println("W7 patch rule: the control's lateral acceleration ${figure.inward} m/s^2; the requirement at ${DESIGN_PATCH} is ${requirement(tyre, DESIGN_PATCH, control.gravity)}, at ${LOWER_PATCH} ${requirement(tyre, LOWER_PATCH, control.gravity)}; outcome ${rule}")
+    // The scenario runs before the rule is asserted, so that a rule that gives another patch still shows the scenario's figures.
+    let laid = #alloc grip_change_fixture::loses_grip_at_a_set_time(vehicle, scenario_fixture::Mode.Judge, CHOSEN_PATCH, control)
+    assert(patch_of(rule) == CHOSEN_PATCH, "the patch rule gives the chosen patch (a 0.35 or a third outcome is the lead's, with the owner's)")
+    assert(abs(laid - CHOSEN_PATCH) < 1.0e-6, "the switched ground reads back as the chosen patch")
+}
