@@ -49,7 +49,7 @@ Both review findings were low in round 3 of the faster-precommit task (U-ZEKIULM
 - Gates: `DARG_CHECK_FRESH=1 mise run check` passed (2 min 58 s), `mise run check-test` passed.
 
 ## Harvest
-- [ ] learning: strace cannot be nested, so the test of the driver, run as a step of it, runs the driver with a stand-in tracer (DARG_CHECK_STRACE); a child's first lines in the log can precede its parent's `clone` return (vfork), so a relative path is resolved only once the parent's return gives the child's directory.
+- [ ] learning: strace cannot be nested, so the test of the driver, run as a step of it, runs the driver with a stand-in `strace` first on its PATH (no variable names a tracer); a child's first lines in the log can precede its parent's `clone` return (vfork), and a thread's `chdir` can fall between the two halves of another's open, so a path is taken from the file the open returned (`-y`), then the directory the call named, and only last from a tracked directory.
 - [ ] backlog: strace shows only opens, so a step that only stats a file or lists a directory is not checked against its inputs.
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision

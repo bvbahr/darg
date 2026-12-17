@@ -28,9 +28,9 @@ record in the hook's copy) and in every DARG_CHECK_FRESH=1 run, which CI makes; 
 name (`.` names everything but `excluded`, which no key covers) fails, so a gap in toolchain/checks.json is found in the
 run that has it, not by a pull request. A working tree's run records nothing and is not traced. A pass is recorded only
 from a traced run, and the key says so, so only verified passes are skipped on. Where strace is absent, cannot trace
-here (the probe at the start says so) or is itself traced, the hook's copy runs its steps unchecked and records nothing,
-and DARG_CHECK_FRESH=1 stops. DARG_CHECK_STRACE names another tracer, which the test of this driver uses where it runs
-as a step of this one, as a tracer cannot be traced.
+here (the probe at the start says so, as it does inside another tracer or where ptrace is refused), the hook's copy runs
+its steps unchecked and records nothing, and DARG_CHECK_FRESH=1 stops. The tracer is the `strace` on PATH, as the other
+tools are, and no variable names another: the test of this driver puts a stand-in first on its PATH.
 
 What the trace does not see, and so what a step may still read without naming: a file only looked at (stat) and a
 directory only listed; anything outside the tree (the host's tools and configuration are the environment's part);
@@ -81,6 +81,7 @@ RESULT = re.compile(r"\)\s+=\s+(-?\d+|\?)(?:[<\s].*)?$")
 UNFINISHED = " <unfinished ...>"
 ARGUMENT = re.compile(r'^(?:(AT_FDCWD|\d+)(?:<([^>]*)>)?,\s*)?"((?:[^"\\]|\\.)*)"(.*)$')
 DESCRIPTOR = re.compile(r"^\d+<([^>]*)>")
+RETURNED = re.compile(r"\)\s+=\s+\d+<([^>]*)>\s*$")
 
 
 def load(root: Path) -> dict:
@@ -251,7 +252,13 @@ def opened(log: str, start: Path) -> set:
             if not argument or (name != "chdir" and "O_DIRECTORY" in argument[4]):
                 return
             descriptor, base, path = argument[1], argument[2], argument[3]
-            if descriptor in (None, "AT_FDCWD"):
+            # What the call opened, as the kernel resolved it, is the one answer another thread's `chdir` between the
+            # call's two halves cannot change; then the directory the call named, as strace read it; the tracked one last.
+            returned = RETURNED.search(rest)
+            if returned and returned[1].startswith("/"):
+                found.add(os.path.normpath(returned[1].removesuffix(" (deleted)")))
+                return
+            if descriptor in (None, "AT_FDCWD") and not (base and base.startswith("/")):
                 base = str(here[pid][0])
             elif base is None or not base.startswith("/"):
                 base = ""  # a pipe, a socket: nothing to resolve a relative path against
@@ -311,14 +318,6 @@ def undeclared(paths: set, root: Path, step: dict, config: dict) -> list:
     return sorted(unnamed)
 
 
-def is_traced() -> bool:
-    """Whether a tracer is attached to this process, which then cannot start one of its own."""
-    try:
-        return re.search(r"^TracerPid:\s*(\d+)", Path("/proc/self/status").read_text(), re.M)[1] != "0"
-    except (OSError, TypeError):
-        return False
-
-
 def run(step: dict, config: dict, root: Path, tasks: Path, strace=None) -> int:
     """Runs the step's command in `root`, without the flag that makes a tree the hook's copy: a step that ran the driver
     in another tree would otherwise skip and record there. With `strace` (a program) the step also fails when it opens
@@ -345,14 +344,11 @@ def run(step: dict, config: dict, root: Path, tasks: Path, strace=None) -> int:
 
 
 def tracer():
-    """(the tracer to run steps under or None, why there is none): DARG_CHECK_STRACE or strace, which must be able to
-    trace a command here, as a process that is itself traced, or a container that refuses ptrace, cannot."""
-    named = os.environ.get("DARG_CHECK_STRACE")
-    program = named or shutil.which("strace")
+    """(the strace on PATH to run steps under or None, why there is none): it must be able to trace a command here, which
+    a process that is itself traced, or a container that refuses ptrace, cannot."""
+    program = shutil.which("strace")
     if program is None:
         return None, "there is no strace"
-    if not named and is_traced():
-        return None, "this process is itself traced, which cannot trace"
     try:
         probe = subprocess.run([program, *TRACE_FLAGS, "-o", os.devnull, "--", "true"], capture_output=True, text=True)
     except OSError as error:

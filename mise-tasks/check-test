@@ -21,7 +21,8 @@ trees under DARG_OUT:
 8. the driver where strace is missing or cannot trace: a full run stops, and the hook's copy runs every step and
    records no pass.
 
-The driver is run with DARG_CHECK_STRACE naming a stand-in that traces nothing, so that a pass is recorded.
+The driver is run with a stand-in `strace` first on its PATH, which traces nothing, so that a pass is recorded where
+this test is itself traced; no variable names a tracer, so none can reach the hook or CI.
 """
 import contextlib
 import importlib.machinery
@@ -302,8 +303,8 @@ def runner(root: Path, cache: Path, snapshot: bool = False):
 
     def run(what: str, wanted_log: list, wanted_exit: int, **environment):
         log.write_text("")
-        # The stand-in traces nothing, so that a pass is recorded where this test runs as a step, traced itself.
-        env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(cache), "DARG_CHECK_STRACE": str(STAND_IN)}
+        # The stand-in first on PATH traces nothing, so that a pass is recorded where this test runs as a step, traced itself.
+        env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(cache), "PATH": f"{STAND_IN.parent}:{os.environ['PATH']}"}
         env.pop("DARG_CHECK_FRESH", None)
         env.pop("DARG_CHECK_SNAPSHOT", None)
         if snapshot:
@@ -369,7 +370,8 @@ def hook():
         script.chmod(0o755)
     write(work, "bin/mise", '#!/usr/bin/env bash\n[[ $1 == x && $2 == -- ]] || exit 1\nshift 2\nexec "$@"\n')
     write(work, "bin/dp", "#!/usr/bin/env bash\nexit 0\n")
-    for stand_in in ("mise", "dp"):
+    write(work, "bin/strace", STAND_IN_BODY)
+    for stand_in in ("mise", "dp", "strace"):
         (bin / stand_in).chmod(0o755)
     env = {
         **os.environ,
@@ -377,7 +379,6 @@ def hook():
         "LOG": str(log),
         "DARG_OUT": str(work / "out"),
         "DARG_CACHE": str(work / "cache"),
-        "DARG_CHECK_STRACE": str(STAND_IN),
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_AUTHOR_NAME": "t",
@@ -433,11 +434,11 @@ def reading_of_the_trace():
         # A thread shares its parent's directory, so the thread's chdir is the parent's too; a fork's is its own.
         '10 clone(child_stack=0x7f, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_THREAD) = 12',
         '12 chdir("/shared") = 0',
-        '10 openat(AT_FDCWD, "h", O_RDONLY) = 3</shared/h>',
+        '10 openat(AT_FDCWD, "h", O_RDONLY) = 3',
         '10 clone(child_stack=NULL, flags=CLONE_CHILD_SETTID|SIGCHLD) = 13',
         '13 chdir("/private") = 0',
-        '10 openat(AT_FDCWD, "i", O_RDONLY) = 3</shared/i>',
-        '13 openat(AT_FDCWD, "j", O_RDONLY) = 3</private/j>',
+        '10 openat(AT_FDCWD, "i", O_RDONLY) = 3',
+        '13 openat(AT_FDCWD, "j", O_RDONLY) = 3',
         '10 openat(AT_FDCWD, "/r/missing", O_RDONLY) = -1 ENOENT (No such file or directory)',
         '10 openat(AT_FDCWD, "/r/dir", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3</r/dir>',
         # A descriptor with the path it leads to (-y) resolves a relative path; one that leads to no path does not.
@@ -447,7 +448,7 @@ def reading_of_the_trace():
         '10 openat2(5</r/fd>, "m", {flags=O_RDONLY, resolve=0}, 24) = 4</r/fd/m>',
         '10 execveat(5</r/fd>, "n", ["n"], 0x7ffd /* 3 vars */, 0) = 0',
         '10 fchdir(7</r/by-descriptor>) = 0',
-        '10 openat(AT_FDCWD, "o", O_RDONLY) = 3</r/by-descriptor/o>',
+        '10 openat(AT_FDCWD, "o", O_RDONLY) = 3',
         '10 execve("/r/tool", ["tool", "x"], 0x7ffd /* 3 vars */) = 0',
         '10 execve("/r/not-found", ["tool"], 0x7ffd /* 3 vars */) = -1 ENOENT (No such file or directory)',
         # A call another process's line splits counts when its result says it worked, and not before.
@@ -463,6 +464,24 @@ def reading_of_the_trace():
     }
     got = check.opened("\n".join(lines) + "\n", start)
     say(got == wanted, "the files strace shows opened are read with the directory each process was in", f"got {sorted(got)}, wanted {sorted(wanted)}")
+
+    # A thread changes the directory the two of them share while the other's open is under way: the file the open
+    # returned says where it was, then the directory the call named, and the tracked one only where neither is shown.
+    interleaved = [
+        '20 chdir("/r/a") = 0',
+        '20 clone(child_stack=0x7f, flags=CLONE_VM|CLONE_FS|CLONE_THREAD) = 21',
+        '20 openat(AT_FDCWD</r/a>, "x", O_RDONLY <unfinished ...>',
+        '21 chdir("/r/b") = 0',
+        '20 <... openat resumed>) = 3</r/a/x>',
+        '20 openat(AT_FDCWD</r/c>, "z", O_RDONLY <unfinished ...>',
+        '21 chdir("/r/d") = 0',
+        '20 <... openat resumed>) = -1 ENOENT (No such file or directory)',
+        '20 openat(AT_FDCWD</r/c>, "y", O_RDONLY) = 3',
+        '20 openat(AT_FDCWD, "w", O_RDONLY) = 3',
+    ]
+    wanted = {"/r/a/x", "/r/c/y", "/r/d/w"}
+    got = check.opened("\n".join(interleaved) + "\n", start)
+    say(got == wanted, "an open split by another thread's chdir is read from the file it returned, else the directory it named", f"got {sorted(got)}, wanted {sorted(wanted)}")
 
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
@@ -525,12 +544,11 @@ def without_tracer():
     bash = WORK / "no-tracer-path"
     bash.mkdir()
     (bash / "bash").symlink_to(shutil.which("bash"))  # the stubs' interpreter, and nothing else: no strace
-    refusing = WORK / "bin" / "refusing"
-    write(WORK, "bin/refusing", "#!/usr/bin/env bash\necho 'strace: ptrace: Operation not permitted' >&2\nexit 1\n")
-    refusing.chmod(0o755)
-    for what, tracer in (("without strace", ""), ("with a strace that cannot trace", str(refusing))):
+    write(WORK, "refusing/strace", "#!/usr/bin/env bash\necho 'strace: ptrace: Operation not permitted' >&2\nexit 1\n")
+    (WORK / "refusing" / "strace").chmod(0o755)
+    for what, path in (("without strace", str(bash)), ("with a strace that cannot trace", f"{WORK / 'refusing'}:{os.environ['PATH']}")):
         run = runner(root, cache, snapshot=True)
-        environment = {"PATH": os.environ["PATH"] if tracer else str(bash), "DARG_CHECK_STRACE": tracer}
+        environment = {"PATH": path}
         shutil.rmtree(cache, ignore_errors=True)
         run(f"{what}, a full run stops before any step", [], 1, DARG_CHECK_FRESH="1", **environment)
         run(f"{what}, the hook's copy runs every step", ["a", "gate", "b", "z"], 0, **environment)
@@ -539,11 +557,13 @@ def without_tracer():
 
 
 def the_trace():
-    """The real strace, which cannot run where this test is itself traced (as a step of the driver it is)."""
+    """The real strace, which only runs where the driver's own probe finds it can trace: not where this test is itself
+    traced (as a step of the driver it is), nor where ptrace is refused, nor with none installed."""
     reading_of_the_trace()
     refusal_of_the_trace()
-    if not shutil.which("strace") or check.is_traced():
-        print("check-test: the real strace was not run: " + ("none installed" if not shutil.which("strace") else "this test is traced"))
+    program, why_not = check.tracer()
+    if why_not:
+        print(f"check-test: the real strace was not run: {why_not}")
         return
     steps = {
         "excluded": [".work"],
@@ -557,8 +577,6 @@ def the_trace():
     }
     root = stub_tree("real-trace", steps)
     config = check.load(root)
-    program = shutil.which("strace")
-    say(check.tracer() == (program, None), "the real strace can trace here", str(check.tracer()))
     for step, wanted in zip(config["steps"], (0, 1, 0, 1)):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
