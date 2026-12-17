@@ -61,6 +61,7 @@ fn run() {
     poses_follow_steps(t, c, start);
     resets_to_its_start(t, c, start);
     reads_its_acceleration(t, c, start);
+    resets_the_gearbox(t, c, start);
     target_follows_its_path(t, c, start);
     target_turns_with_its_path(t);
     targets_and_cubes_replay_exactly(t, c, start);
@@ -97,6 +98,24 @@ fn reads_its_acceleration(t: tuning::Tuning, c: const course::Course&, start: i6
     sim::step(s, RESET);
     harness::check("acceleration: a reset empties it", abs(sim::acceleration(s)) < 1.0);
     harness::check("acceleration: and the steps after it start from the reset's own speed", abs(s.last_speed) < 0.5);
+}
+
+// A reset in the middle of a shift, with the gear, the inhibit and the anti-hunting timers all set, leaves the box in
+// 1st with the clutch closed, the inhibit clear and the timers run out.
+fn resets_the_gearbox(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    hold(s, FULL_THROTTLE, 10);
+    s.car.box.gear = 3;
+    s.car.box.shift_left = 0.2;
+    s.car.box.downshift_hold = 0.4;
+    s.car.box.wheelspin_veto = 1.0;
+    car::set_inhibit(s.car, true);
+    sim::step(s, RESET);
+    let box = s.car.box;
+    harness::check("reset: the box is in 1st with the clutch closed", car::gear(s.car) == 0 && car::shift_left(s.car) == 0.0);
+    harness::check("reset: the inhibit is clear", !car::inhibited(s.car));
+    harness::check("reset: the hold and the wheelspin veto have run out", box.downshift_hold == 0.0 && box.wheelspin_veto == 0.0);
 }
 
 fn ticks_advance_time_exactly(t: tuning::Tuning, c: const course::Course&, start: i64) {

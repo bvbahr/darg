@@ -268,22 +268,40 @@ fn coast_speed_lost(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, second
 // Net torque at the wheels in `gear` under `throttle` and road `speed`, as skelly's box weighs a gear
 // (`pullIn`): the drive less engine braking, never below nothing.
 fn pull_in(r: rig::Rig, braking: f32, gear: i64, throttle: f32, speed: f32) -> f32 {
-    return max(0.0, drive_torque(r, gear, throttle, speed) - engine_braking_torque(r, braking, gear, throttle, speed));
+    return pull_in_limited(r, braking, gear, throttle, speed, 0.0);
+}
+
+// The same with the limiter's share of the drive that a step of `dt` seconds passes: skelly's `pullIn` takes the
+// drive for the share of the step the engine stays under its redline, so a gear the wheels are about to race past
+// its redline pulls less than its curve says. With no step (0) the whole drive passes.
+fn pull_in_limited(r: rig::Rig, braking: f32, gear: i64, throttle: f32, speed: f32, dt: f32) -> f32 {
+    var drive = drive_torque(r, gear, throttle, speed);
+    if dt > 0.0 && drive > 0.0 {
+        let shaft = speed / tyre(r).radius * final_drive(r);
+        let headroom = r.drive.redline / engine::RPM_PER_RADIAN_PER_SECOND / r.drive.ratios[gear] - shaft;
+        drive *= clamp(headroom * car::free_inertia(r) / (drive / driven_gain(r) * dt), 0.0, 1.0);
+    }
+    return max(0.0, drive - engine_braking_torque(r, braking, gear, throttle, speed));
 }
 
 // The gear skelly's automatic rule takes from `gear` under `throttle` at road `speed`, with `margin`, and
 // darg's guard that no downshift goes to a gear whose redline is under the road speed. `hold` says a
 // downshift is held off, as the box's post-upshift hold does.
 fn next_gear(r: rig::Rig, braking: f32, margin: f32, gear: i64, throttle: f32, speed: f32) -> i64 {
-    return next_gear_held(r, braking, margin, false, gear, throttle, speed);
+    return next_gear_held(r, braking, margin, false, gear, throttle, speed, 0.0);
 }
 
-fn next_gear_held(r: rig::Rig, braking: f32, margin: f32, hold: bool, gear: i64, throttle: f32, speed: f32) -> i64 {
+// The same for a car that steps by `dt` seconds, whose pull the limiter cuts (`pull_in_limited`).
+fn next_gear_stepping(r: rig::Rig, braking: f32, margin: f32, gear: i64, throttle: f32, speed: f32, dt: f32) -> i64 {
+    return next_gear_held(r, braking, margin, false, gear, throttle, speed, dt);
+}
+
+fn next_gear_held(r: rig::Rig, braking: f32, margin: f32, hold: bool, gear: i64, throttle: f32, speed: f32, dt: f32) -> i64 {
     let top = r.drive.ratios.len - 1;
-    let held = pull_in(r, braking, gear, throttle, speed);
-    if gear < top && pull_in(r, braking, gear + 1, throttle, speed) > held * (1.0 + margin) { return gear + 1; }
+    let held = pull_in_limited(r, braking, gear, throttle, speed, dt);
+    if gear < top && pull_in_limited(r, braking, gear + 1, throttle, speed, dt) > held * (1.0 + margin) { return gear + 1; }
     if !hold && gear > 0 && redline_speed(r, gear - 1) >= speed
-       && pull_in(r, braking, gear - 1, throttle, speed) > held * (1.0 + margin) { return gear - 1; }
+       && pull_in_limited(r, braking, gear - 1, throttle, speed, dt) > held * (1.0 + margin) { return gear - 1; }
     return gear;
 }
 
@@ -307,7 +325,7 @@ fn launch(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, shifting: Shifting,
     let grip = mu * rig::total_mass(r) * gravity;
     for _ in MAX_STEPS {
         if left <= 0.0 {
-            let next = next_gear_held(r, 0.0, margin, held > 0.0, out.gear, 1.0, out.speed);
+            let next = next_gear_held(r, 0.0, margin, held > 0.0, out.gear, 1.0, out.speed, 0.0);
             if next != out.gear {
                 if next > out.gear { held = shifting.hold; }
                 out.gear = next;
