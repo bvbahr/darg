@@ -14,22 +14,26 @@ success_criteria:
 # task/w-brake-4x4
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+Run W3 (locked, pedal, handbrake, patch) on the 4x4, with W3.2's added gates at 0.8 pedal and full pedal, at 60/4 and shipped (T2b of W-ON-4X4.md).
 
 ## Scope
-In: TODO
-Out: TODO
+In: src/sim/brake_fixture.pmr, src/assets/classic_w_brake_test.pmr, the comparison table under `#### T2b`.
+Out: theory_fixture (T1's), any W bound, the box car's callers' figures.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
+T1 (#118) gives rear_grip_torque, rear_brake_margin, rear_lock_hold and classic_fixture::w_4x4. L-VTW2XTKXRWXHV4DU: on the 4x4 RR locks at the full pedal while RL holds, so the lighter rear is the one the full-pedal gate expects to lock, judged by the brief's bounds.
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Measure, then mutate.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+### Disproofs, written before measuring
+- 0.8 pedal: any wheel's lag 1 - omega R / v over 0.2 (60/4) or 0.1 (shipped), with the precondition (each rear's rear_grip_torque over 0.8 x 850 N m) holding. A precondition that fails makes the gate vacuous: reported, not passed.
+- Full pedal, at either rate: the lighter rear's (smaller mount.share) least ratio outside [-0.05, 0.05], or any other wheel's outside [0.75, 1.1]. The preconditions: the heavier rear's rear_brake_margin over 0, its rear_lock_hold under 0, the lighter rear's rear_lock_hold over 0.
+- Coverage: any wheel whose count of finite, forward-moving ratios over the window differs from 133 (60 Hz, ticks 18 to 150) or 529 (240 Hz, ticks 72 to 600).
+- The bounds are DESIGN section 4's, taken as given and not derived from a run; no bound is moved.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -42,3 +46,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 preconditions computed: RL hold +21.4, RR hold -25.9, RR margin 0.0703, grips 893.9/950.4 against 680

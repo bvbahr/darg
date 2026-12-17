@@ -6,6 +6,7 @@
 // A car's deceleration alone does not say which wheels lock: another set of wheels could give nearly the same force. So
 // where a scenario says wheels lock or roll, each wheel's own spin is held against the road's speed in the window in which
 // the car moves, a locked wheel's surface speed a small share of the road's and a rolling one's within 3 % of it.
+import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
@@ -317,6 +318,7 @@ pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture:
     scenario_fixture::within(&mut report, "W3.2 one sub-step: the front axle's share of the contact load against Mah/L, within the omitted terms together", reference.share - reference.carried, -allowance, allowance)
     scenario_fixture::destroy(&single.scenario)
     scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&vehicle, suspension::Place.RearLeft, FULL_PEDAL.brake, run.scenario.gravity))
+    scenario_fixture::record("W3.2 the right rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&vehicle, suspension::Place.RearRight, FULL_PEDAL.brake, run.scenario.gravity))
     let rear_coarse  = spin_of(run.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
     let rear_fine    = spin_of(fine.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
     let front_coarse = spin_of(run.trace, &spec, scenario_fixture::Wheels.Front, PEDAL_FROM, PEDAL_TO)
@@ -327,11 +329,188 @@ pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture:
     scenario_fixture::record("W3.2 rear wheels' spin ahead of v / R at most, at 240 Hz, as a share", rear_fine.ahead)
     scenario_fixture::record("W3.2 front wheels' spin lag behind v / R at most, at 60 Hz, as a share", front_coarse.behind)
     scenario_fixture::record("W3.2 front wheels' spin ahead of v / R at most, at 60 Hz, as a share", front_coarse.ahead)
+    let mut labels = mut arena.allocator()
+    record_least_ratios("60 Hz", &mut labels, ratios_over(run.trace, spec.tyre.radius, Window.at(run.scenario.config.step_hz)))
+    record_least_ratios("240 Hz", &mut labels, ratios_over(fine.trace, spec.tyre.radius, Window.at(FINE_STEP_HZ)))
     scenario_fixture::covers(&mut report, "W3.2 front wheel readings at 240 Hz over the whole window", front_fine, scenario_fixture::coverage(FINE_STEP_HZ, scenario_fixture::Wheels.Front, PEDAL_TO - PEDAL_FROM))
     scenario_fixture::within(&mut report, "W3.2 front wheels' spin error against v / R at most, at 240 Hz, as a share", scenario_fixture::spin_error(front_fine), 0.0, SPIN_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
     scenario_fixture::destroy(&fine.scenario)
+}
+
+// ---- W3.2, added: what the pedal leaves each wheel's spin ------------------------------------------------------------------------
+
+// A wheel's signed spin ratio, omega R / v: 1 for a wheel that rolls with the road, 0 for one that is locked, negative for one
+// that turns backwards. Spin is the joint's, positive rolling forward.
+fn spin_ratio(sample: scenario_fixture::Sample, place: suspension::Place, radius: f32) -> f32 {
+    return sample.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(sample)
+}
+
+// What each wheel's ratio came to over a window of ticks: how many ticks gave a finite reading with the car moving forward,
+// and the least and the greatest of them.
+struct Ratios {
+    readings: [car::WHEELS]int,
+    least:    [car::WHEELS]f32,
+    most:     [car::WHEELS]f32,
+}
+
+// The ticks the window holds, counted from the step rate and not from the samples found: the first is the pedal's start and
+// the last its end, both inclusive, as ticks of the trace (the trace's first sample is tick 0).
+struct Window {
+    first: int,
+    last:  int,
+}
+
+fn Window.at(step_hz: int) -> Window {
+    return Window(first = int((PEDAL_FROM * f32(step_hz)) + 0.5), last = int((PEDAL_TO * f32(step_hz)) + 0.5))
+}
+
+fn ticks_of(window: Window) -> int {
+    return window.last - window.first + 1
+}
+
+fn ratios_over(trace: Array[scenario_fixture::Sample], radius: f32, window: Window) -> Ratios {
+    let mut readings = [car::WHEELS]int(fill = 0)
+    let mut least    = [car::WHEELS]f32(fill = 0.0)
+    let mut most     = [car::WHEELS]f32(fill = 0.0)
+    for tick in window.first..min(window.last + 1, trace.len()) {
+        let sample = trace[tick]
+        if scenario_fixture::speed(sample) > 0.0 {
+            for place in suspension::PLACES {
+                let ratio = spin_ratio(sample, place, radius)
+                if math32::is_finite(ratio) {
+                    let i = int(place)
+                    if readings[i] == 0 {
+                        set least[i] = ratio
+                        set most[i]  = ratio
+                    }
+                    set readings[i] = readings[i] + 1
+                    set least[i]    = min(least[i], ratio)
+                    set most[i]     = max(most[i], ratio)
+                }
+            }
+        }
+    }
+    return Ratios(readings = readings, least = least, most = most)
+}
+
+fn place_name(place: suspension::Place) -> Str {
+    return if place == {
+        suspension::Place.FrontLeft  => "front left"
+        suspension::Place.FrontRight => "front right"
+        suspension::Place.RearLeft   => "rear left"
+        suspension::Place.RearRight  => "rear right"
+    }
+}
+
+// The rear corner whose spring carries the lesser share of the chassis' weight, which the vehicle's mounts say: the one the
+// pedal locks first.
+fn lighter_rear(vehicle: *car::Vehicle) -> suspension::Place {
+    let left  = vehicle.mounts[int(suspension::Place.RearLeft)].share
+    let right = vehicle.mounts[int(suspension::Place.RearRight)].share
+    return if left < right then suspension::Place.RearLeft else suspension::Place.RearRight
+}
+
+fn heavier_rear(vehicle: *car::Vehicle) -> suspension::Place {
+    return if lighter_rear(vehicle) == suspension::Place.RearLeft {
+        suspension::Place.RearRight
+    } else {
+        suspension::Place.RearLeft
+    }
+}
+
+// Which wheel locks under the full pedal, recorded and not judged: each wheel's least ratio over the window, a locked wheel's
+// near 0 and a rolling one's near 1.
+fn record_least_ratios(rate: Str, allocator: *mut mem::Allocator, ratios: Ratios) {
+    for place in suspension::PLACES {
+        scenario_fixture::record(fmt(mut allocator, "W3.2 which wheel locks, at ${rate}: the ${place_name(place)} wheel's least spin ratio over the window"), ratios.least[int(place)])
+    }
+}
+
+// The window's ticks, each wheel's exactly once: a window that lost a tick, or a car that stopped inside it, fails.
+fn covers_window(report: *mut scenario_fixture::Report, allocator: *mut mem::Allocator, ratios: Ratios, window: Window) {
+    for place in suspension::PLACES {
+        scenario_fixture::check(mut report, fmt(mut allocator, "W3.2 ${place_name(place)}: one finite ratio at each of the window's ${ticks_of(window)} ticks, with the car moving forward"), ratios.readings[int(place)] == ticks_of(window))
+    }
+}
+
+// The pedal at 0.8 of the spec's, which each rear tyre holds with room to spare: every wheel rolls with the road, its spin lagging
+// v / R by at most `lag` over the window (0.2 at the coarse step, 0.1 at the shipped one). DESIGN's precondition comes first: the
+// grip each rear tyre holds, which is `rear_grip_torque`, is over the pedal's torque at that wheel, and a wheel that cannot hold
+// the pedal says nothing about the lag.
+let EIGHT_TENTHS: f32 = 0.8
+
+pub #alloc fn brakes_at_eight_tenths(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, lag: f32) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let gravity   = -scenario_fixture::settings_of(&mut allocator, config).gravity.y
+    let command   = command::Command(throttle = 0.0, brake = EIGHT_TENTHS, steer = 0.0, handbrake = 0.0)
+    let commanded = EIGHT_TENTHS * spec.axles.rear.pedal_brake_nm
+    for place in [suspension::Place.RearLeft, suspension::Place.RearRight] {
+        let grip = theory_fixture::rear_grip_torque(&vehicle, place, EIGHT_TENTHS, gravity)
+        scenario_fixture::record(fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: the rolling margin, a diagnostic"), theory_fixture::rear_brake_margin(&vehicle, place, EIGHT_TENTHS, gravity))
+        scenario_fixture::record(fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: the grip torque, N m"), grip)
+        scenario_fixture::check(&mut report, fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: the grip torque exceeds the commanded ${commanded} N m"), grip > commanded)
+    }
+    let run    = #alloc rolling_in(&mut allocator, vehicle, command, config, ROLL_SPEED, PEDAL_TO)
+    let window = Window.at(config.step_hz)
+    let ratios = ratios_over(run.trace, spec.tyre.radius, window)
+    covers_window(&mut report, &mut allocator, ratios, window)
+    for place in suspension::PLACES {
+        // The lag 1 - omega R / v is at most `lag` where the least ratio is at least 1 - lag; the figure printed is the lag.
+        let least = ratios.least[int(place)]
+        scenario_fixture::record(fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: spin lag 1 - omega R / v at most"), 1.0 - least)
+        scenario_fixture::within(&mut report, fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: spin ratio at least 1 - ${lag}"), least, 1.0 - lag, math32::INF)
+        scenario_fixture::record(fmt(&mut allocator, "W3.2 0.8 pedal, ${place_name(place)}: spin ratio at most"), ratios.most[int(place)])
+    }
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// The full pedal: the lighter rear locks and the other three roll. The three preconditions come first, on the unmodified
+// vehicle: the heavier rear's tyre holds the road's torque (`rear_brake_margin` over 0), and would not hold a lock (its
+// `rear_lock_hold` under 0), where the lighter's holds one (its `rear_lock_hold` over 0). Each wheel's least ratio over the
+// window is then judged: the lighter rear's in [-0.05, 0.05], each other wheel's in [0.75, 1.1]. The greatest is recorded.
+let LOCKED_LOW: f32   = -0.05
+let LOCKED_HIGH: f32  = 0.05
+let ROLLING_LOW: f32  = 0.75
+let ROLLING_HIGH: f32 = 1.1
+
+pub #alloc fn brakes_at_full_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let gravity      = -scenario_fixture::settings_of(&mut allocator, config).gravity.y
+    let lighter      = lighter_rear(&vehicle)
+    let heavier      = heavier_rear(&vehicle)
+    let margin       = theory_fixture::rear_brake_margin(&vehicle, heavier, FULL_PEDAL.brake, gravity)
+    let heavier_hold = theory_fixture::rear_lock_hold(&vehicle, heavier, FULL_PEDAL.brake, gravity)
+    let lighter_hold = theory_fixture::rear_lock_hold(&vehicle, lighter, FULL_PEDAL.brake, gravity)
+    scenario_fixture::record("W3.2 full pedal, the heavier rear's rolling margin",            margin)
+    scenario_fixture::record("W3.2 full pedal, the heavier rear locked alone: its hold, N m", heavier_hold)
+    scenario_fixture::record("W3.2 full pedal, the lighter rear locked alone: its hold, N m", lighter_hold)
+    scenario_fixture::check(&mut report, "W3.2 full pedal, the heavier rear's tyre holds the road's torque rolling: its margin is over 0", margin > 0.0)
+    scenario_fixture::check(&mut report, "W3.2 full pedal, the heavier rear would not stay locked: its hold is under 0", heavier_hold < 0.0)
+    scenario_fixture::check(&mut report, "W3.2 full pedal, the lighter rear stays locked once it locks: its hold is over 0", lighter_hold > 0.0)
+    let run    = #alloc rolling_in(&mut allocator, vehicle, FULL_PEDAL, config, ROLL_SPEED, PEDAL_TO)
+    let window = Window.at(config.step_hz)
+    let ratios = ratios_over(run.trace, spec.tyre.radius, window)
+    covers_window(&mut report, &mut allocator, ratios, window)
+    for place in suspension::PLACES {
+        let least = ratios.least[int(place)]
+        if place == lighter {
+            scenario_fixture::within(&mut report, fmt(&mut allocator, "W3.2 full pedal, ${place_name(place)} (the lighter rear): spin ratio at least"), least, LOCKED_LOW, LOCKED_HIGH)
+        } else {
+            scenario_fixture::within(&mut report, fmt(&mut allocator, "W3.2 full pedal, ${place_name(place)}: spin ratio at least"), least, ROLLING_LOW, ROLLING_HIGH)
+        }
+        scenario_fixture::record(fmt(&mut allocator, "W3.2 full pedal, ${place_name(place)}: spin ratio at most"), ratios.most[int(place)])
+    }
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
 }
 
 // ---- W3.3, the handbrake ---------------------------------------------------------------------------------------------------------
@@ -574,6 +753,10 @@ fn control_deceleration(control: Crossing, spec: *car_spec::CarSpec) -> f32 {
 // A car of `vehicle` rolling at `speed`, held under `command` for `seconds`.
 #alloc fn rolling(arena: *mut mem::Arena, vehicle: car::Vehicle, command: command::Command, config: scenario_fixture::Config, speed: f32, seconds: f32) -> scenario_fixture::Run {
     let mut allocator = mut arena.allocator()
+    return #alloc rolling_in(&mut allocator, vehicle, command, config, speed, seconds)
+}
+
+#alloc fn rolling_in(allocator: *mut mem::Allocator, vehicle: car::Vehicle, command: command::Command, config: scenario_fixture::Config, speed: f32, seconds: f32) -> scenario_fixture::Run {
     let commands = car::wheel_commands(&vehicle.spec, command)
-    return #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, scenario_fixture::Start(hang = 0.0, speed = speed), commands, seconds)
+    return #alloc scenario_fixture::Run.held(mut allocator, vehicle, config, scenario_fixture::Start(hang = 0.0, speed = speed), commands, seconds)
 }
