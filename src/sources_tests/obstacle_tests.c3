@@ -76,7 +76,7 @@ fn void hits_a_wall(car::Rig* rig, fenders::Fenders* probes, bool continuous)
 	harness::measure(label(name, "predicted: the tub's front ahead of the front tyres'"), theory::tub_lead(spec));
 	obstacle::Run run = obstacle::drive(&scenario, wall, SECONDS);
 	harness::Sample[] trace = run.trace.array_view();
-	harness::check(label(name, "the run lasts its seconds"), obstacle::covers(trace, SECONDS));
+	harness::check(label(name, "the run is whole and lasts its seconds"), motion::contiguous(trace, scenario.config.world.step_hz, SECONDS));
 	harness::Sample* last = &trace[trace.len - 1];
 	obstacle::Reach reach = obstacle::reach_of(spec, probes, trace);
 	float near = WALL_AT - WALL_HALF;
@@ -88,7 +88,8 @@ fn void hits_a_wall(car::Rig* rig, fenders::Fenders* probes, bool continuous)
 	harness::measure(label(name, "chassis' reach past the near face at the end"), reach.chassis_end - near);
 	harness::measure(label(name, "tyres' reach past the near face at the end"), reach.tyre_end - near);
 	harness::measure(label(name, "forward speed after"), last.velocity.z);
-	harness::measure(label(name, "finding: largest joint separation, the wheels' lead over a stopped chassis"), obstacle::largest_separation(trace));
+	harness::measure(label(name, "finding: furthest forward a wheel gets of the tub from where it started, m"), obstacle::largest_slide_forward(trace));
+	harness::measure(label(name, "finding: largest joint separation, an unsigned magnitude, m"), obstacle::largest_separation(trace));
 	if (continuous)
 	{
 		// Stopped by the wall: neither the chassis nor a tyre gets past its far face, both did reach it, and they rest short of
@@ -152,7 +153,7 @@ fn float crosses_a_strip(car::Rig* rig, fenders::Fenders* probes, harness::Confi
 	BodyId strip = scenario.add_slab({ 0.0f, 0.5f * STRIP_HEIGHT, WALL_AT }, { 5.0f, 0.5f * STRIP_HEIGHT, STRIP_HALF_DEPTH }, OBSTACLE_FRICTION);
 	obstacle::Run run = obstacle::drive(&scenario, strip, SECONDS);
 	harness::Sample[] trace = run.trace.array_view();
-	harness::check(label(name, "the run lasts its seconds"), obstacle::covers(trace, SECONDS));
+	harness::check(label(name, "the run is whole and lasts its seconds"), motion::contiguous(trace, scenario.config.world.step_hz, SECONDS));
 	harness::Sample* last = &trace[trace.len - 1];
 	harness::check(label(name, "every state stays finite"), obstacle::all_finite(trace));
 	harness::check(label(name, "the tyres press on the strip"), run.pressed);
@@ -194,10 +195,11 @@ fn void meets_a_step(car::Rig* rig, fenders::Fenders* probes, bool continuous)
 	harness::measure(label(name, "predicted: the tub's underside over level ground, against the step's height"), theory::tub_height(spec));
 	obstacle::Run run = obstacle::drive(&scenario, slab, STEP_SECONDS);
 	harness::Sample[] trace = run.trace.array_view();
-	harness::check(label(name, "the run lasts long enough to settle"), obstacle::covers(trace, STEP_SECONDS));
+	int step_hz = scenario.config.world.step_hz;
+	harness::check(label(name, "the run is whole and lasts long enough to settle"), motion::contiguous(trace, step_hz, STEP_SECONDS));
 	harness::Sample* last = &trace[trace.len - 1];
 	float inside = obstacle::deepest_in_box(spec, trace, step.centre, step.half);
-	obstacle::Ending end = obstacle::ending(spec, probes, trace, &step, STEP_SPEED);
+	obstacle::Ending end = obstacle::ending(spec, probes, trace, step_hz, &step, STEP_SPEED);
 	harness::check(label(name, "every state stays finite"), obstacle::all_finite(trace));
 	harness::check(label(name, "the car reaches the step and presses on it"), run.pressed);
 	harness::check(label(name, "the car climbs it, hangs on it, stands against it or rebounds within bounds"), end.climbed || end.hung || end.arrested || end.rebounded);

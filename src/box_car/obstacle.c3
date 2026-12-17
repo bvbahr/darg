@@ -30,8 +30,6 @@ const float SETTLE_SECONDS = 1.0f;
 const float TUNNELLED = 0.1f;
 // A tyre's centre is up on a step when it is above the step's top by this share of its radius.
 const float UP_ON = 0.9f;
-// The time a trace may fall short of the seconds asked, in float rounding.
-const float COVER_SLACK = 0.001f;
 
 // Whether anything pressed on `obstacle` in the last step: a contact impulse, not a nearness. The impulse is the step's whole, as
 // a car stopped by a continuous hit may be pressed in an early sub-step only.
@@ -82,10 +80,6 @@ fn Run drive(harness::Scenario* scenario, BodyId obstacle, float seconds)
 	return run;
 }
 
-// Whether `trace` lasts `seconds`: a short or empty one has no reach, rebound or settle to read, and a figure read from none of
-// it, the start's or a zero, must not pass for a measure.
-fn bool covers(harness::Sample[] trace, float seconds) => trace.len >= 2 && trace[trace.len - 1].time - trace[0].time >= seconds - COVER_SLACK;
-
 // Whether every sample of the trace is finite, and the trace has one: a world that has blown up fails this.
 fn bool all_finite(harness::Sample[] trace)
 {
@@ -98,7 +92,7 @@ fn bool all_finite(harness::Sample[] trace)
 }
 
 // How far the chassis's boxes and the tyres have reached along z, over a trace and at its end. A trace with no sample reads
-// nothing: `covers` is what a gate asks first.
+// nothing: `motion::contiguous` is what a gate asks first.
 struct Reach
 {
 	float chassis_max;
@@ -133,13 +127,31 @@ fn float deepest_in_box(spec::Spec* spec, harness::Sample[] trace, float[<3>] ce
 	return deepest;
 }
 
-// The furthest any wheel's hub is off its joint's axis over the trace: where a tyre goes ahead of the chassis that has stopped.
+// The furthest any wheel's hub is off its joint's line over the trace, in any direction: an unsigned magnitude, so it says how far
+// the joint gave and not which way.
 fn float largest_separation(harness::Sample[] trace)
 {
 	float largest;
 	foreach (&sample : trace)
 	{
 		foreach (&state : sample.wheels) largest = math::max(largest, state.separation);
+	}
+	return largest;
+}
+
+// The furthest forward any wheel's hub gets of the tub, along the chassis's own forward, from where it stood at the start of the
+// trace: signed, so a wheel that slides back reads negative, and a car that holds together reads zero.
+fn float largest_slide_forward(harness::Sample[] trace)
+{
+	assert(trace.len > 0, "a slide is read from a trace with no sample");
+	float largest = -math::FLOAT_MAX;
+	foreach (&sample : trace)
+	{
+		for (sz i = 0; i < spec::WHEELS; i++)
+		{
+			float shift = motion::to_chassis(sample.chassis, sample.bodies[i].p).z - motion::to_chassis(trace[0].chassis, trace[0].bodies[i].p).z;
+			largest = math::max(largest, shift);
+		}
 	}
 	return largest;
 }
@@ -211,9 +223,9 @@ struct Ending
 	float rollback; // the furthest a rebound at MAX_REBOUND may roll back
 }
 
-fn Ending ending(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace, Step* step, float approach)
+fn Ending ending(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace, int step_hz, Step* step, float approach)
 {
-	assert(covers(trace, SETTLE_SECONDS), "an ending is read from a run too short to settle in");
+	assert(motion::contiguous(trace, step_hz, SETTLE_SECONDS), "an ending is read from a run with a gap, or too short to settle in");
 	harness::Sample* last = &trace[trace.len - 1];
 	Ending end;
 	bool all_on_top = true;

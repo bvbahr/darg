@@ -153,21 +153,60 @@ fn void a_tyre_is_as_deep_in_a_box_as_its_sphere_is() @test
 
 // ---- what a gate must refuse ----
 
-fn void an_empty_or_short_trace_does_not_cover_the_seconds_asked() @test
+fn void an_empty_or_short_trace_is_not_contiguous_for_the_seconds_asked() @test
 {
 	@pool()
 	{
 		List{harness::Sample} empty;
 		empty.tinit();
-		assert(!obstacle::covers(empty.array_view(), 1.0f), "an empty trace covers a second");
-		assert(!obstacle::covers(empty.array_view(), 0.0f), "an empty trace covers no time");
+		assert(!motion::contiguous(empty.array_view(), 60, 1.0f), "an empty trace covers a second");
+		assert(!motion::contiguous(empty.array_view(), 60, 0.0f), "an empty trace covers no time");
 		List{harness::Sample} one = still(1, 0.0f, 0.4f, 0.0f);
-		assert(!obstacle::covers(one.array_view(), 0.0f), "a trace of the start alone covers no time");
+		assert(!motion::contiguous(one.array_view(), 60, 0.0f), "a trace of the start alone covers no time");
 		List{harness::Sample} half = still(31, 0.0f, 0.4f, 0.0f);
-		assert(!obstacle::covers(half.array_view(), 1.0f), "half a second covers a second");
+		assert(!motion::contiguous(half.array_view(), 60, 1.0f), "half a second covers a second");
 		List{harness::Sample} full = still(61, 0.0f, 0.4f, 0.0f);
-		assert(obstacle::covers(full.array_view(), 1.0f), "a second does not cover a second");
-		assert(!obstacle::covers(full.array_view(), 1.1f), "a second covers 1.1 s");
+		assert(motion::contiguous(full.array_view(), 60, 1.0f), "a second does not cover a second");
+		assert(!motion::contiguous(full.array_view(), 60, 1.1f), "a second covers 1.1 s");
+	};
+}
+
+fn void a_trace_with_a_hidden_sample_is_not_contiguous() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} nan_time = still(61, 0.0f, 0.4f, 0.0f);
+		nan_time[30].time = zero / zero;
+		assert(!motion::contiguous(nan_time.array_view(), 60, 1.0f), "a NaN timestamp in the middle is contiguous");
+		List{harness::Sample} out_of_order = still(61, 0.0f, 0.4f, 0.0f);
+		harness::Sample swapped = out_of_order[20];
+		out_of_order[20] = out_of_order[21];
+		out_of_order[21] = swapped;
+		assert(!motion::contiguous(out_of_order.array_view(), 60, 1.0f), "two samples out of order are contiguous");
+		List{harness::Sample} gap = still(61, 0.0f, 0.4f, 0.0f);
+		gap.remove_at(30);
+		assert(!motion::contiguous(gap.array_view(), 60, 1.0f), "a trace with a sample missing is contiguous");
+		List{harness::Sample} ends = still(61, 0.0f, 0.4f, 0.0f);
+		List{harness::Sample} first_and_last;
+		first_and_last.tinit();
+		first_and_last.push(ends[0]);
+		first_and_last.push(ends[60]);
+		assert(!motion::contiguous(first_and_last.array_view(), 60, 1.0f), "a trace of its first and last samples alone is contiguous");
+		assert(!motion::contiguous(ends.array_view(), 120, 1.0f), "a trace at 60 Hz is contiguous at 120 Hz");
+	};
+}
+
+fn void a_nan_timestamp_cannot_hide_a_moving_sample_from_the_settle() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} trace = still(841, 0.0f, 0.4f, 0.0f);
+		trace[810].time = zero / zero;
+		trace[810].velocity.x = 0.2f;
+		assert(near(obstacle::settle_speed(trace.array_view()), 0.0f), "the hidden sample was read after all");
+		assert(!motion::contiguous(trace.array_view(), 60, 14.0f), "a trace with a hidden moving sample is contiguous");
 	};
 }
 
@@ -219,6 +258,26 @@ fn void the_rollback_is_from_the_furthest_forward_and_the_rebound_is_the_fastest
 // ---- how a car ends against a step ----
 
 // The step the scenario puts across the road, its face at z 20.
+fn void a_wheel_slides_forward_of_the_tub_by_its_signed_shift_along_the_chassis() @test
+{
+	@pool()
+	{
+		List{harness::Sample} trace = still(5, 0.0f, 0.4f, 0.0f);
+		assert(near(obstacle::largest_slide_forward(trace.array_view()), 0.0f), "a car that holds together slides %g", obstacle::largest_slide_forward(trace.array_view()));
+		trace[2].bodies[1].p.z = 0.3f;
+		assert(near(obstacle::largest_slide_forward(trace.array_view()), 0.3f), "a wheel 0.3 m ahead slides %g", obstacle::largest_slide_forward(trace.array_view()));
+		// A wheel that goes back reads negative, though its separation is as large: the reading is signed.
+		List{harness::Sample} back = still(5, 0.0f, 0.4f, 0.0f);
+		back[3].bodies[0].p.z = -0.4f;
+		assert(near(obstacle::largest_slide_forward(back.array_view()), 0.0f), "a wheel 0.4 m back slides forward by %g", obstacle::largest_slide_forward(back.array_view()));
+		// The whole car moving forward is no slide of a wheel off the tub.
+		List{harness::Sample} moved = still(5, 0.0f, 0.4f, 0.0f);
+		foreach (&body : moved[4].bodies) body.p.z = 2.0f;
+		moved[4].chassis.p.z = 2.0f;
+		assert(near(obstacle::largest_slide_forward(moved.array_view()), 0.0f), "a car moving as one slides %g", obstacle::largest_slide_forward(moved.array_view()));
+	};
+}
+
 fn obstacle::Step the_step() => { .centre = { 0.0f, 0.125f, 40.0f }, .half = { 5.0f, 0.125f, 20.0f } };
 
 // A car at rest, two seconds long, whose chassis stands at `at` and whose wheels (the front pair first, as the golden has them)
@@ -238,7 +297,7 @@ fn obstacle::Ending end_of(List{harness::Sample}* trace)
 	spec::Spec spec = documents::the_spec();
 	fenders::Fenders probes = documents::the_fenders();
 	obstacle::Step step = the_step();
-	return obstacle::ending(&spec, &probes, trace.array_view(), &step, APPROACH);
+	return obstacle::ending(&spec, &probes, trace.array_view(), 60, &step, APPROACH);
 }
 
 fn void a_car_on_top_of_the_step_has_climbed() @test
@@ -322,7 +381,7 @@ fn void an_ending_is_not_read_from_a_run_too_short_to_settle_in() @test
 	@pool()
 	{
 		List{harness::Sample} short_run = still(31, 10.0f, 0.375f, 8.0f);
-		assert(!obstacle::covers(short_run.array_view(), obstacle::SETTLE_SECONDS), "half a second covers the settle");
+		assert(!motion::contiguous(short_run.array_view(), 60, obstacle::SETTLE_SECONDS), "half a second covers the settle");
 	};
 }
 
