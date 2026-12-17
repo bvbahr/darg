@@ -65,14 +65,16 @@ fn steady(r: rig::Rig, material: const u8[:], kmh: f32) {
     harness::check(str("G7: the ramp on ", name, " peaks, confirmed 2 s on"), ramp.peak.counts);
     guard ramp.peak.counts else { return; }
     let trace = sweep::held(r, material, speed, ramp, HOLD_SECONDS);
-    let from = trace[ramp.plateau].time;
+    let from = sweep::time_of(ramp, ramp.plateau);
     let mu_g = grip(r, material);
-    let mean = abs(motion::mean_acceleration(trace[..], from, from + HOLD_SECONDS).across) / mu_g;
+    let series = sweep::lateral_series(trace[..], sweep::FILTER);
+    let mean = sweep::mean_abs(series[..], trace[..], from, from + HOLD_SECONDS) / mu_g;
     let floor = theory::cornering_floor(r, GRAVITY, r.air, theory::tyre(r).friction * fixtures::material_friction(material), speed);
     harness::measure(str("G7: the plateau's steer command on ", name), ramp.steer[ramp.plateau]);
     harness::measure(str("G7: the friction circle's floor on ", name, ", mu g"), floor);
     harness::within(str("G7: the plateau's mean lateral acceleration on ", name, ", mu g"), mean, floor, CEILING);
-    harness::within(str("G7: the speed held on ", name, ", share off"), motion::speed_error(trace[..], speed, 0.0, from + HOLD_SECONDS), 0.0, motion::HELD_SPEED_TOLERANCE);
+    harness::within(str("G7: the speed held on the ramp on ", name, ", share off"), ramp.speed_error, 0.0, motion::HELD_SPEED_TOLERANCE);
+    harness::within(str("G7: the speed held on the replay on ", name, ", share off"), motion::speed_error(trace[..], speed, 0.0, from + HOLD_SECONDS), 0.0, motion::HELD_SPEED_TOLERANCE);
 }
 
 // A transition scenario: the circle's start and radius, the material of the patch that crosses it, and whether
@@ -95,10 +97,10 @@ let AFTER_EXIT:    f32 = 2.0;
 let CIRCLE_STEP:   f32 = 0.001;
 
 // The moving mean the transitions' lateral acceleration is read through, in seconds: the sim's own acceleration
-// readout's (sim::ACCELERATION_SECONDS). DESIGN leaves it open; the 0.25 s mean of the ramps still holds 0.1 s of the
+// readout's. DESIGN leaves it open; the 0.25 s mean of the ramps still holds 0.1 s of the
 // dry rear axle's grip when the 0.3 s bound falls due (2.1 of the ice's mu g at R45, against 0.97 at 0.1 s), and is
 // no figure of the car's.
-let TRANSITION_FILTER: f32 = 0.1;
+let TRANSITION_FILTER: f32 = sim::ACCELERATION_SECONDS;
 
 // The course's material index of `id`, -1 where it has none.
 fn material_index(c: const course::Course&, id: const u8[:]) -> i64 {
@@ -135,6 +137,25 @@ fn circle_arc(world: physics::World, start: const course::Start&, radius: f32, s
     return out;
 }
 
+// The dry approach held at `steer` from the start: after SETTLE_SECONDS its mean |lateral acceleration| over the next
+// 2 s is within CIRCLE_SHARE of `wanted` and the path it travels has the circle's radius within the same share.
+let SETTLE_SECONDS: f32 = 4.0;
+let SETTLED_FOR:    f32 = 2.0;
+let CIRCLE_SHARE:   f32 = 0.05;
+
+fn settles(r: rig::Rig, speed: f32, steer: f32, radius: f32, wanted: f32, label: const u8[:]) -> bool {
+    var s = scenario::rolling(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), speed);
+    defer scenario::destroy(s);
+    var trace = scenario::run_holding_speed(s, speed, steer, SETTLE_SECONDS + SETTLED_FOR);
+    let series = sweep::lateral_series(trace[..], sweep::FILTER);
+    let mean = sweep::mean_abs(series[..], trace[..], SETTLE_SECONDS, SETTLE_SECONDS + SETTLED_FOR);
+    let travelled = 1.0 / abs(motion::path_curvature(trace[..], SETTLE_SECONDS, SETTLE_SECONDS + SETTLED_FOR));
+    harness::measure(str("G7: the dry approach's mean |lateral acceleration| at the fixed steer, ", label, ", m/s^2"), mean);
+    harness::measure(str("G7: the dry approach's radius at the fixed steer, ", label, ", m"), travelled);
+    harness::within(str("G7: the speed held on the dry replay for ", label, ", share off"), motion::speed_error(trace[..], speed, 0.0, SETTLE_SECONDS + SETTLED_FOR), 0.0, motion::HELD_SPEED_TOLERANCE);
+    return abs(mean - wanted) <= CIRCLE_SHARE * wanted && abs(travelled - radius) <= CIRCLE_SHARE * radius;
+}
+
 // A circle approached on dry at 0.8 of the limit with the steer a dry ramp at the same speed found for that
 // lateral acceleration, fixed; the course's patch crossing it entered by the front axle and left by the rear, both
 // found from the material under each axle.
@@ -150,6 +171,8 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     guard found >= 0 else { return; }
     let steer = ramp.steer[found];
     harness::measure(str("G7: the steer that held the circle on dry for ", label), steer);
+    harness::check(str("G7: the dry approach at that steer settles on the circle, ", label), settles(r, speed, steer, crossing.radius, wanted, label));
+    harness::within(str("G7: the speed held on the dry ramp for ", label, ", share off"), ramp.speed_error, 0.0, motion::HELD_SPEED_TOLERANCE);
 
     let t = fixtures::shipped_tuning();
     var s = scenario::on_course_at(t, c, r, crossing.start, speed);
@@ -186,14 +209,26 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     harness::check(str("G7: the front axle enters the patch, ", label), front_in >= 0);
     harness::check(str("G7: the rear axle leaves the patch, ", label), rear_out >= 0);
     harness::check(str("G7: nothing blows up, ", label), motion::all_finite(trace[..]));
-    guard front_in >= 0 && rear_out >= 0 else { return; }
+    harness::check(str("G7: the run lasts ", AFTER_EXIT, " s past the rear axle's exit, ", label), finished >= 0);
+    guard front_in >= 0 && rear_out >= 0 && finished >= 0 else { return; }
+    // DESIGN holds the speed on the approach; on the patch the throttle cannot hold a car sliding on ice, so the crossing's
+    // own figure is recorded, not bounded.
+    harness::within(str("G7: the speed held on the approach, ", label, ", share off"), motion::speed_error(trace[..], speed, 0.0, trace[front_in].time), 0.0, motion::HELD_SPEED_TOLERANCE);
+    harness::measure(str("G7: the speed's share off over the whole crossing, ", label), motion::speed_error(trace[..], speed, 0.0, trace[finished].time));
     let enters = trace[front_in].time;
     harness::within(str("G7: the front axle's entry, seconds against the circle's, ", label), enters, 0.0, ENTRY_TIMES * arc.enters);
 
     let filtered = motion::moving_mean(raw, TRANSITION_FILTER, dt);
     let patch_grip = theory::tyre(r).friction * fixtures::material_friction(crossing.patch) * GRAVITY;
-    let before_patch = abs(motion::mean_acceleration(trace[..], enters - BEFORE_ENTRY, enters).across);
-    let after = abs(filtered[front_in - 1 + (DROP_WITHIN / dt + 0.5) as i64]);
+    // The windows the bounds read, each inside the run: the second before the entry, 0.3 s after it, and the second
+    // from the rear axle's exit.
+    let after_at = front_in - 1 + (DROP_WITHIN / dt + 0.5) as i64;
+    let return_to = rear_out - 1 + (RETURN_WITHIN / dt + 0.5) as i64;
+    let windows = enters >= BEFORE_ENTRY && after_at < filtered.len && return_to < filtered.len;
+    harness::check(str("G7: the run holds the second before the patch, 0.3 s after entering it and the second after leaving it, ", label), windows);
+    guard windows else { return; }
+    let before_patch = sweep::mean_abs(filtered[..], trace[..], enters - BEFORE_ENTRY, enters);
+    let after = abs(filtered[after_at]);
     harness::measure(str("G7: the lateral acceleration before the patch, ", label, ", m/s^2"), before_patch);
     harness::measure(str("G7: the lateral acceleration 0.3 s after the front axle enters, ", label, ", m/s^2"), after);
     harness::within(str("G7: the lateral acceleration falls under the patch's limit in time, ", label, ", share of its mu g"),

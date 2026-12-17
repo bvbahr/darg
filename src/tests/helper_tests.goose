@@ -13,6 +13,7 @@ import rig;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
+import tests.sweep;
 import tests.scenario;
 import vec;
 
@@ -201,4 +202,16 @@ fn smooths_and_finds_peaks() {
     harness::check("helpers: the plateau starts at 0.98 of the peak", motion::plateau_start(lateral, 5.0) == 3);
     harness::near("helpers: the progression at 0.9 of the peak (slip 1.5 over 2.5)", motion::progression(lateral, slip, 4), 0.6, 0.0001);
     harness::check("helpers: nothing reaching a share gives -1", motion::first_reaching(lateral, 50.0, 0.9) == -1);
+    // The mean of the magnitudes is not the magnitude of the mean: a series that changes sign keeps its size.
+    var trace: scenario::Sample[>..] = [];
+    for i in 5 {
+        var at = default<scenario::Sample>();
+        at.time = i * 0.5;
+        trace.push(at);
+    }
+    let signed: f32[4] = [2.0, -2.0, 2.0, -2.0];
+    harness::near("helpers: the mean of |series| over a sign change", sweep::mean_abs(signed, trace[..], 0.0, 2.0), 2.0, 0.0001);
+    harness::near("helpers: the mean of |series| over the last two values", sweep::mean_abs(signed, trace[..], 1.5, 2.0), 2.0, 0.0001);
+    harness::near("helpers: the trailing mean of the last two values", sweep::trailing_mean(lateral, 2), 4.95, 0.0001);
+    harness::near("helpers: the trailing mean of an early sample has fewer to average", sweep::trailing_mean(lateral[..2], 5), 2.5, 0.0001);
 }

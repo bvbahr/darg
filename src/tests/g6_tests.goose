@@ -64,6 +64,7 @@ fn run() {
     var c = course::Course { .. };
     let err = course_load::read(fixtures::SHIPPED_COURSE_PATH, c);
     harness::check(str("G6: the shipped course loads: ", err), err.len == 0);
+    guard err.len == 0 else { return; }
     let reference = fixtures::the_4x4_with_brakes(REFERENCE_FRONT, REFERENCE_REAR);
     stops_on_each_material(c, reference, "the reference brakes");
     stops_on_each_material(c, fixtures::the_4x4(), "skelly's 900/850");
@@ -122,7 +123,38 @@ fn uniform_stop(r: rig::Rig, surface: Surface, speed: f32, name: const u8[:]) ->
     harness::near(str("G6: the path to rest against the model's, ", label, ", m"), g.path, model.distance, DISTANCE_SHARE);
     directs(label, g);
     harness::measure(str("G6: the locked wheel samples, ", label), g.locked);
+    if g.locked > 0 { locked_deceleration(r, surface, speed, label, trace, g.rest); }
     return g;
+}
+
+// The speeds, as shares of the start's, that the window of the locked deceleration lies between, and its bound.
+let LOCKED_FROM:  f32 = 0.8;
+let LOCKED_TO:    f32 = 0.4;
+let LOCKED_SHARE: f32 = 0.03;
+
+// With the wheels locked the tyres give `mu m g` and the air's drag adds to it, so the mean deceleration from 0.8 to
+// 0.4 of the start speed is mu g plus the mean of drag over m: a stop that left the drag out of the locked case is
+// short of it by the drag's share (11 % on wet from 100 km/h) though its distance may stay inside G6's.
+fn locked_deceleration(r: rig::Rig, surface: Surface, speed: f32, label: const u8[:], trace: scenario::Sample[:], rest: f32) {
+    let stopped = motion::until(trace, rest);
+    var from = -1;
+    var to = -1;
+    var drag: f32 = 0.0;
+    var counted = 0;
+    for i in stopped.len {
+        let v = motion::ground_speed(stopped[i]);
+        if from < 0 && v <= LOCKED_FROM * speed { from = i; }
+        if from >= 0 && to < 0 {
+            drag += theory::drag_force(r.air, v);
+            counted++;
+            if v <= LOCKED_TO * speed { to = i; }
+        }
+    }
+    guard from >= 0 && to > from else { harness::check(str("G6: ", label, " has a window of locked deceleration"), false); return; }
+    let measured = (motion::ground_speed(stopped[from]) - motion::ground_speed(stopped[to])) / (stopped[to].time - stopped[from].time);
+    let mu = theory::tyre(r).friction * fixtures::material_friction(surface.material);
+    let predicted = mu * GRAVITY + drag / counted / rig::total_mass(r);
+    harness::near(str("G6: the deceleration with the wheels locked, ", label, ", m/s^2"), measured, predicted, LOCKED_SHARE);
 }
 
 // The car held its line: at most MAX_HEADING degrees and MAX_LATERAL metres off it, judged over samples of the

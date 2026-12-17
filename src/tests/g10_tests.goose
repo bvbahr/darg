@@ -3,7 +3,7 @@
 
 // G10, the slip sweep: the steer ramped on uniform dry ground at 36, 72 and 100 km/h in the reference
 // configuration, and what the lateral acceleration does on its way up. It gates no feel (DESIGN): the one bound is
-// that it does not fall back on the way to its plateau; the progression is recorded as the baseline a slip-curve
+// that it does not fall back up to its plateau; the progression is recorded as the baseline a slip-curve
 // tyre has to beat.
 
 namespace g10_tests;
@@ -38,6 +38,13 @@ fn sweeps(r: rig::Rig, kmh: f32) {
     harness::measure(str("G10: the peak lateral acceleration on ", name, ", m/s^2"), ramp.peak.value);
     harness::measure(str("G10: the seconds to the peak on ", name), sweep::time_of(ramp, ramp.peak.index));
     harness::measure(str("G10: the seconds to the plateau on ", name), sweep::time_of(ramp, ramp.plateau));
+    let past = (ramp.lateral.len - 1 - ramp.peak.index) * ramp.step;
+    harness::within(str("G10: the sweep ends 2 s past its peak, on its sample, on ", name, ", s"), past, sweep::HOLD, sweep::HOLD + ramp.step);
+    harness::check(str("G10: the front slip, rear slip and side-slip are filtered a step each, on ", name),
+                   ramp.slip.len == ramp.lateral.len && ramp.rear_slip.len == ramp.lateral.len && ramp.sideslip.len == ramp.lateral.len);
+    harness::within(str("G10: the speed held over the sweep on ", name, ", share off"), ramp.speed_error, 0.0, motion::HELD_SPEED_TOLERANCE);
+    harness::measure(str("G10: the plateau's rear slip on ", name, ", degrees"), motion::degrees(abs(ramp.rear_slip[ramp.plateau])));
+    harness::measure(str("G10: the plateau's side-slip on ", name, ", degrees"), motion::degrees(abs(ramp.sideslip[ramp.plateau])));
     harness::measure(str("G10: the plateau's front slip on ", name, ", degrees"), motion::degrees(abs(ramp.slip[ramp.plateau])));
     harness::measure(str("G10: the progression (front slip at 0.9 of the peak over the peak's) on ", name),
                      motion::progression(ramp.lateral, ramp.slip, ramp.peak.index));
