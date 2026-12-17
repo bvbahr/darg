@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Run the headless tests: CPU only, no display and no GPU"
+#MISE description="Run the headless tests: CPU only, no display and no GPU; name modules after -- to run only those"
 #MISE depends=["toolchain", "vehicle-sources"]
 set -euo pipefail
 shopt -s inherit_errexit
 
-exec goose run src/tests.goose
+# With no argument every module runs; the names are those `main` in src/tests.goose lists, which rejects
+# any other. The full suite is the gate before review and in CI; a module is what to iterate on.
+exec goose run src/tests.goose -- "$@"

@@ -43,3 +43,4 @@ A Sonnet coder implements the brief /opt/coding/share/darg/s5/selective-checks-b
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 owner, 2026-12-17: be more selective with checks; run the full test suite less often; the pre-commit check becomes a pre-push check
+- 2026-12-17 targeted test modules: mise run test -- <module>…, unknown names fail
