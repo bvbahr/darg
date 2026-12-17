@@ -33,6 +33,9 @@ fn String shipped_look_text() => (String)$embed("../../content/look.json");
 
 fn String shipped_showroom_text() => (String)$embed("../../content/showroom.json");
 
+// The font the overlay is baked from, as shipped.
+fn char[] shipped_font() => $embed("../../content/fonts/ProggyClean.ttf");
+
 // The tests' own tuning, whose values differ from the game's on purpose (its step rate among them), so that a test of
 // what is read or configured cannot pass by the shipped numbers.
 fn tuning::Tuning read_tuning()
