@@ -2,7 +2,9 @@
 #MISE description="Check the C3 line's pins: the compiler's version and checksum, the vendored bindings against their recorded commit and digests, and the Box3D submodule against its recorded revision"
 """The compiler is pinned in mise.toml and its checksum held in mise.lock; the sdl3 and opengl bindings are copies
 of c3lang/vendor at one commit, recorded with a digest of each tree in toolchain/vendor.json, so an edit of a copy
-is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). Box3D is
+is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). The nuklear
+binding is ours, around Nuklear's header: its tree is digested the same way, and `upstream` records the repository,
+release and commit the header was read at with the header's own digest. Box3D is
 the submodule physics/box3d, whose gitlink must be the revision toolchain/box3d.json records and whose checked-out
 sources must be that revision, unmodified. A pin names a full commit hash and never a tag.
 
@@ -23,7 +25,9 @@ VENDOR = ROOT / "toolchain" / "vendor.json"
 BOX3D = ROOT / "toolchain" / "box3d.json"
 SUBMODULE = "physics/box3d"
 COMPILER = "github:c3lang/c3c"
-REQUIRED_LIBRARIES = {"sdl3.c3l", "opengl.c3l"}
+REQUIRED_LIBRARIES = {"sdl3.c3l", "opengl.c3l", "nuklear.c3l"}
+# The libraries that are not from c3lang/vendor, with what `upstream` records of each.
+UPSTREAM_LIBRARIES = {"nuklear.c3l"}
 REPOSITORY_VARIABLES = {
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
@@ -53,6 +57,22 @@ def compiler_problems():
         yield f"c3c reports `{reported.strip() or 'nothing'}`, not {wanted}"
 
 
+def upstream_problems(upstream: dict, manifest: Path):
+    """A binding that is not from c3lang/vendor names the repository and release its C header was read at, by the full
+    commit, and the digest of that header as that commit holds it, so the header is shown unedited whatever is done to
+    the binding around it (the tree digest, which `--record` renews, covers both)."""
+    for name, source in upstream.items():
+        if not re.fullmatch(r"[0-9a-f]{40}", source.get("commit", "")):
+            yield f"{manifest.name} names commit {source.get('commit')} of {name}, not a full commit hash"
+        header = ROOT / "vendor" / name / source.get("header", "")
+        if not header.is_file():
+            yield f"{manifest.name} names the header {source.get('header')} of {name}, which vendor/{name} does not hold"
+        elif "sha256:" + hashlib.sha256(header.read_bytes()).hexdigest() != source.get("sha256"):
+            yield f"vendor/{name}/{source['header']} is not the header of {source.get('release')} that {manifest.name} records"
+    for name in sorted(UPSTREAM_LIBRARIES - upstream.keys()):
+        yield f"{manifest.name} records no upstream of {name}, which the line requires"
+
+
 def vendor_problems(record: bool, manifest: Path):
     pin = json.loads(manifest.read_text())
     if not re.fullmatch(r"[0-9a-f]{40}", pin.get("commit", "")):
@@ -65,6 +85,7 @@ def vendor_problems(record: bool, manifest: Path):
         yield f"{manifest.name} records no digest of {name}, which the line requires"
     for name in sorted(present - libraries.keys() - REQUIRED_LIBRARIES):
         yield f"vendor/{name} is in the tree and not in {manifest.name}"
+    yield from upstream_problems(pin.get("upstream", {}), manifest)
     for name, recorded in libraries.items():
         if not (ROOT / "vendor" / name).is_dir():
             yield f"{manifest.name} records {name}, which vendor/ does not hold"

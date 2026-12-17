@@ -41,13 +41,34 @@ def no_libraries(pin):
     pin["libraries"] = {}
 
 
+def no_upstream(pin):
+    del pin["upstream"]
+
+
+def wrong_header(pin):
+    pin["upstream"]["nuklear.c3l"]["sha256"] = "sha256:" + "0" * 64
+
+
+def short_upstream_commit(pin):
+    pin["upstream"]["nuklear.c3l"]["commit"] = pin["upstream"]["nuklear.c3l"]["commit"][:7]
+
+
+def missing_header(pin):
+    pin["upstream"]["nuklear.c3l"]["header"] = "no_such_header.h"
+
+
 # name: (edit of the real manifest, what the refusal must say)
 CASES = {
     "the sdl3 entry is deleted": (without("sdl3.c3l"), "records no digest of sdl3.c3l"),
     "the opengl entry is deleted": (without("opengl.c3l"), "records no digest of opengl.c3l"),
+    "the nuklear entry is deleted": (without("nuklear.c3l"), "records no digest of nuklear.c3l"),
     "every entry is deleted": (no_libraries, "records no digest of opengl.c3l"),
     "a digest is wrong": (wrong_digest, "vendor/sdl3.c3l is"),
     "the commit is a short hash": (short_commit, "not a full commit hash"),
+    "the upstream record is deleted": (no_upstream, "records no upstream of nuklear.c3l"),
+    "the header is not the recorded one": (wrong_header, "vendor/nuklear.c3l/nuklear.h is not the header of v4.13.4"),
+    "the header's name is not one the library holds": (missing_header, "which vendor/nuklear.c3l does not hold"),
+    "the upstream commit is a short hash": (short_upstream_commit, "of nuklear.c3l, not a full commit hash"),
 }
 
 

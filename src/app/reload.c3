@@ -109,7 +109,21 @@ fn void Drive.replace(&self, Drive* next, picture::Uploader* uploader)
 fn bool reload(Drive* drive, String directory, String override_path, picture::Uploader* uploader, content::Refusal* refusal)
 {
 	Drive next;
-	if (!build(&next, directory, override_path, uploader, refusal)) return false;
+	if (!stage(&next, directory, override_path, refusal)) return false;
+	// The overlay's font is baked once, at start, at the size the running look gives; a reload that changes the size would
+	// draw the old font in the new rows.
+	float asked = next.look.overlay.font_pixels;
+	if (asked != drive.look.overlay.font_pixels)
+	{
+		next.free_staged();
+		(void)refusal.refuse("look: overlay.font_pixels is %g and was %g when the game started: the font is baked at start, so a change of it needs a restart", asked, drive.look.overlay.font_pixels);
+		return false;
+	}
+	if (!next.draw(uploader, refusal))
+	{
+		next.free_staged();
+		return false;
+	}
 	drive.replace(&next, uploader);
 	return true;
 }

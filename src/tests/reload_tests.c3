@@ -333,6 +333,26 @@ fn void a_malformed_look_is_refused_and_the_drive_kept() @test
 	refuses_with(&run, "a look that is not JSON", file, "look: ");
 }
 
+// The overlay's font is baked at start, so a look that gives another size is refused, naming the key, and what the window
+// shows is kept; the size it already has is taken, and so is a change of the margin, which is read again every frame.
+fn void a_changed_overlay_font_size_is_refused_and_the_drive_kept() @test
+{
+	Run run;
+	run.open("fontsize");
+	defer run.close();
+	String file = run.dir.write("second.json", "{ \"vehicle\": { \"start\": \"second\" } }");
+	String look = fixtures::look_text();
+	assert(look.contains("\"font_pixels\": 13.0"), "the fixture look does not hold the font's size where this test changes it");
+	// A width that holds the columns of the larger font, so that only the font's size is what the look changes.
+	String larger = look.replace(tmem, "\"font_pixels\": 13.0", "\"font_pixels\": 14.0").replace(tmem, "\"width_pixels\": 380.0", "\"width_pixels\": 420.0");
+	run.dir.write("look.json", larger);
+	refuses_with(&run, "a larger font", file, "overlay.font_pixels is 14 and was 13");
+	run.dir.write("look.json", look.replace(tmem, "\"margin_pixels\": 10.0", "\"margin_pixels\": 20.0"));
+	content::Refusal refusal;
+	assert(reload::reload(&run.drive, run.dir.root, file, &run.uploader, &refusal), "a new margin was refused: %s", refusal.message());
+	assert(run.drive.look.overlay.margin_pixels == 20.0f, "the margin is %g", run.drive.look.overlay.margin_pixels);
+}
+
 // A start the course has no record of is refused where the simulation looks it up, naming the tuning's key.
 fn void a_start_the_course_lacks_is_refused_and_the_drive_kept() @test
 {

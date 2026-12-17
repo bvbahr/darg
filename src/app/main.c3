@@ -15,6 +15,7 @@ import darg::app::picture;
 import darg::app::reload;
 import darg::gl::context;
 import darg::gl::renderer;
+import darg::gl::screen_layer;
 import darg::input::bindings;
 import darg::input::chase_bindings;
 import darg::input::free_camera_bindings;
@@ -29,10 +30,13 @@ import darg::sim::pose;
 import darg::sim::sim;
 import darg::sim::tuning;
 import darg::sim::frame;
+import darg::ui::panel;
 import darg::view::camera;
 import darg::view::free_camera;
 import darg::view::look;
+import darg::view::overlay;
 import darg::view::scene;
+import darg::view::screen;
 import sdl3;
 import std::io;
 import std::math;
@@ -41,13 +45,15 @@ const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
-const String USAGE = "usage: darg [--content DIR] [--tuning-override FILE] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
+const String USAGE = "usage: darg [--content DIR] [--tuning-override FILE] [--overlay] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
 
 struct Options
 {
 	String content;
 	// A partial tuning laid over the content's, read again at each reload; empty for none.
 	String tuning_override;
+	// Starts with the overlay shown; F1 shows or hides it.
+	bool overlay;
 	// 0 runs until the window is closed.
 	uint frames;
 	// Set by --screenshot, whose path is never empty: a requested capture that does not happen fails the run.
@@ -92,6 +98,10 @@ fn int main(String[] args)
 		{
 			options.demo = true;
 		}
+		else if (args[i] == "--overlay")
+		{
+			options.overlay = true;
+		}
 		else if (args[i] == "--screenshot" && more)
 		{
 			options.screenshot = args[++i];
@@ -132,6 +142,24 @@ fn int main(String[] args)
 	return play(&options, &drive);
 }
 
+// Draws the overlay over the frame just drawn: the lines the simulation and `facts` give, laid out and drawn in the corner. True
+// if it is drawn; false, after saying why on stderr, if the panel is refused, and the overlay is then left hidden.
+fn bool draw_overlay(panel::Panel* panel, screen_layer::ScreenLayer* layer, sim::Sim* sim, overlay::Facts* facts, look::Overlay* look, int width, int height)
+{
+	@pool()
+	{
+		String[] lines = overlay::lines(sim, facts, (usz)look.columns);
+		screen::Layer? composed = panel.compose(lines, look);
+		if (catch err = composed)
+		{
+			io::eprintfn("the overlay is hidden: %s", err);
+			return false;
+		}
+		layer.draw(&composed, width, height);
+		return true;
+	};
+}
+
 fn int play(Options* options, reload::Drive* drive)
 {
 	content::Refusal refusal;
@@ -155,6 +183,33 @@ fn int play(Options* options, reload::Drive* drive)
 		io::eprintfn("the renderer could not start: %s", err);
 		return 1;
 	}
+
+	// The overlay: its font baked once, from the content's file, at the look's size, and the layer that draws what it makes.
+	char[] font;
+	if (!files::read_font(options.content, &font, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return 1;
+	}
+	defer free(font.ptr);
+	panel::Panel overlay_panel;
+	if (catch err = overlay_panel.init(font, look.overlay.font_pixels))
+	{
+		io::eprintfn("the overlay's font could not be baked: %s", err);
+		return 1;
+	}
+	defer overlay_panel.free();
+	screen_layer::ScreenLayer overlay_layer;
+	defer overlay_layer.free();
+	if (catch err = overlay_layer.init())
+	{
+		io::eprintfn("the overlay could not start: %s", err);
+		return 1;
+	}
+	bool overlay_shown = options.overlay;
+	// What the last reload said, which the overlay shows: the stderr line, kept.
+	DString reload_said = dstring::new_with_capacity(mem, 512);
+	defer reload_said.free();
 
 	// What the course and the 4x4 look like, uploaded once and again at each reload (picture.c3).
 	picture::Uploader uploader = gpu::uploader(&renderer);
@@ -221,13 +276,20 @@ fn int play(Options* options, reload::Drive* drive)
 		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
+		if (inspected.overlay_pressed()) overlay_shown = !overlay_shown;
 		if (inspected.reload_pressed())
 		{
 			if (reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal))
 			{
 				// The drive starts again as a new one: its rate, its launch, the course and the cameras are the new documents'. What
 				// the reload took is not a frame of the drive's time.
-				io::eprintfn("reload: the drive restarts at \"%s\"", tuning.vehicle.start.str());
+				@pool()
+				{
+					String said = overlay::reloaded(tuning.vehicle.start.str());
+					io::eprintfn("%s", said);
+					reload_said.clear();
+					reload_said.append(said);
+				};
 				stepper = stepper::create(tuning.step_hz);
 				carried = { };
 				key_steer = { };
@@ -236,7 +298,13 @@ fn int play(Options* options, reload::Drive* drive)
 			}
 			else
 			{
-				io::eprintfn("reload refused: %s", refusal.message());
+				@pool()
+				{
+					String said = overlay::refused(refusal.message());
+					io::eprintfn("%s", said);
+					reload_said.clear();
+					reload_said.append(said);
+				};
 			}
 			frame_seconds = 0.0;
 			last = sdl3::getTicksNS();
@@ -269,6 +337,8 @@ fn int play(Options* options, reload::Drive* drive)
 			float far = inspecting ? free.tuning.far : camera.tuning.far;
 			frame::Vec3 frame_eye = inspecting ? free.position : camera.eye;
 			renderer.draw_from(view_projection, frame_eye, far, look, draws, width, height);
+			overlay::Facts facts = { .command = command, .content = options.content, .tuning_override = options.tuning_override, .reload = reload_said.str_view() };
+			if (overlay_shown) overlay_shown = draw_overlay(&overlay_panel, &overlay_layer, sim, &facts, &look.overlay, width, height);
 			if (last_frame && options.capture)
 			{
 				if (!renderer::save_bmp(options.screenshot, width, height))
@@ -282,6 +352,7 @@ fn int play(Options* options, reload::Drive* drive)
 					// The same frame from the same camera and the same course, the 4x4 left out.
 					scene::Draw[] bare = drive.picture.draws(sim, alpha, false);
 					renderer.draw_from(view_projection, frame_eye, far, look, bare, width, height);
+					if (overlay_shown) overlay_shown = draw_overlay(&overlay_panel, &overlay_layer, sim, &facts, &look.overlay, width, height);
 					if (!renderer::save_bmp(options.bare, width, height))
 					{
 						io::eprintfn("saving %s failed: %s", options.bare, (ZString)sdl3::getError());

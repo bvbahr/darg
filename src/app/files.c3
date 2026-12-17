@@ -47,6 +47,23 @@ fn bool read_look(String directory, look::Look* look, content::Refusal* refusal)
 	};
 }
 
+// The font the overlay is baked from, in the content directory, beside its licence.
+const String FONT_FILE = "fonts/ProggyClean.ttf";
+
+// Reads the overlay's font of `directory` into `font`, which the caller frees (`free(font.ptr)`). False, with the reason in
+// `refusal`, if it is unreadable.
+fn bool read_font(String directory, char[]* font, content::Refusal* refusal)
+{
+	@pool()
+	{
+		String path = string::tformat("%s/%s", directory, FONT_FILE);
+		char[]? bytes = file::load(mem, path);
+		if (catch bytes) return refuse_unreadable("overlay font", path, refusal);
+		*font = bytes;
+		return true;
+	};
+}
+
 // Reads the course of `directory` into `proving_ground`. False, with the reason in `refusal`, if a file is unreadable or the
 // course is refused; the course is the caller's to free, whatever this returns.
 fn bool read_course_of(String directory, course::Course* proving_ground, content::Refusal* refusal)

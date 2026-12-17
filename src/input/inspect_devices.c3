@@ -38,6 +38,7 @@ enum Key
 	R,
 	F5,
 	C,
+	F1,
 }
 
 const usz KEY_COUNT = Key::len;
@@ -129,6 +130,9 @@ fn bool counts_as_pad_press(bool wanted, uint from, uint selected) => wanted && 
 
 // Whether the drive is to be rebuilt from the files: F5 went down since the last frame (D-D27DHMNKZT2EEBU4).
 fn bool State.reload_pressed(&self) => self.pressed(F5);
+
+// Whether the overlay is to be shown or hidden: F1 went down since the last frame.
+fn bool State.overlay_pressed(&self) => self.pressed(F1);
 
 // The driving handbrake is held: Space, which the free camera rises with, or the pad's bottom face button.
 fn bool State.handbrake_held(&self) => self.keys.held(SPACE) || self.pad_handbrake;

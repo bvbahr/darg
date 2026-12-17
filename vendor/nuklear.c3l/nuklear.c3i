@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// Nuklear (nuklear.h, pinned in toolchain/vendor.json) as C3 externs: its own symbols, called with no C of ours between, built
+// by nuklear_impl.c with the flags of nuklear_config.h. A name is Nuklear's with the `nk_` prefix dropped, in snake case.
+//
+// Only what the overlay calls is bound: baking a font from memory, a window of labelled rows, and converting its draw commands
+// to a vertex and index buffer. What Nuklear keeps in its big structs is not mirrored: the context and the font atlas are
+// storage of the size the C compiler reports, and the C3 side reaches nothing inside them. The structs that cross the binding
+// whole (rectangles, the draw commands, the convert configuration) are mirrored field for field. src/tests/nuklear_layout_tests.c3
+// holds every figure here against what the C compiler computes from the same header and flags (src/ui/probe/nuklear_layout.c), so a bump
+// or a changed flag fails there, by name, and not at run time.
+module nuklear;
+
+// The storage of an `nk_context`, `nk_font_atlas` and `nk_buffer`: the sizes the C compiler reports for the flags in
+// nuklear_config.h, and the alignment of the pointers they hold (8: a larger one would pad the storage past the struct).
+const usz CONTEXT_SIZE = 18744;
+const usz FONT_ATLAS_SIZE = 400;
+const usz BUFFER_SIZE = 120;
+
+struct Context
+{
+	char[CONTEXT_SIZE] storage @align(8);
+}
+
+struct FontAtlas
+{
+	char[FONT_ATLAS_SIZE] storage @align(8);
+}
+
+struct Buffer
+{
+	char[BUFFER_SIZE] storage @align(8);
+}
+
+// `struct nk_font`: only its link and the `nk_user_font` that a context draws text with are reached, and that one by its
+// offset, which the layout test holds.
+const usz FONT_HANDLE_OFFSET = 8;
+
+// `struct nk_font_config` is bound as an opaque type: it is only passed as null, for the default configuration.
+typedef FontConfig = void;
+typedef Font = void;
+typedef UserFont = void;
+
+struct Vec2
+{
+	float x;
+	float y;
+}
+
+struct Rect
+{
+	float x;
+	float y;
+	float w;
+	float h;
+}
+
+union Handle
+{
+	void* ptr;
+	CInt id;
+}
+
+struct DrawNullTexture
+{
+	Handle texture;
+	Vec2 uv;
+}
+
+struct DrawVertexLayoutElement
+{
+	CInt attribute;
+	CInt format;
+	usz offset;
+}
+
+struct ConvertConfig
+{
+	float global_alpha;
+	CInt line_aa;
+	CInt shape_aa;
+	CUInt circle_segment_count;
+	CUInt arc_segment_count;
+	CUInt curve_segment_count;
+	DrawNullTexture tex_null;
+	DrawVertexLayoutElement* vertex_layout;
+	usz vertex_size;
+	usz vertex_alignment;
+}
+
+struct DrawCommand
+{
+	CUInt elem_count;
+	Rect clip_rect;
+	Handle texture;
+}
+
+struct MemoryStatus
+{
+	void* memory;
+	CUInt type;
+	usz size;
+	usz allocated;
+	usz needed;
+	usz calls;
+}
+
+// ---- constants, each held against the header by the layout test ----
+
+// `enum nk_anti_aliasing`
+const CInt ANTI_ALIASING_OFF = 0;
+const CInt ANTI_ALIASING_ON = 1;
+
+// `enum nk_font_atlas_format`
+const CInt FONT_ATLAS_ALPHA8 = 0;
+const CInt FONT_ATLAS_RGBA32 = 1;
+
+// `enum nk_draw_vertex_layout_attribute`, and the formats the overlay's vertex uses; FORMAT_COUNT ends a layout.
+const CInt VERTEX_POSITION = 0;
+const CInt VERTEX_COLOR = 1;
+const CInt VERTEX_TEXCOORD = 2;
+const CInt VERTEX_ATTRIBUTE_COUNT = 3;
+const CInt FORMAT_FLOAT = 6;
+const CInt FORMAT_R8G8B8A8 = 11;
+const CInt FORMAT_COUNT = 19;
+
+// `enum nk_panel_flags`
+const CUInt WINDOW_BORDER = 1 << 0;
+const CUInt WINDOW_NO_SCROLLBAR = 1 << 5;
+const CUInt WINDOW_TITLE = 1 << 6;
+const CUInt WINDOW_NO_INPUT = 1 << 10;
+
+// `enum nk_text_alignment` and `NK_TEXT_LEFT`
+const CUInt TEXT_LEFT = 0x11;
+
+// `enum nk_convert_result`: nk_convert returns the bits that say what it could not do.
+const CUInt CONVERT_SUCCESS = 0;
+const CUInt CONVERT_INVALID_PARAM = 1 << 0;
+const CUInt CONVERT_COMMAND_BUFFER_FULL = 1 << 1;
+const CUInt CONVERT_VERTEX_BUFFER_FULL = 1 << 2;
+const CUInt CONVERT_ELEMENT_BUFFER_FULL = 1 << 3;
+
+// ---- context ----
+
+extern fn CInt init_default(Context* context, UserFont* font) @cname("nk_init_default");
+extern fn void free(Context* context) @cname("nk_free");
+extern fn void clear(Context* context) @cname("nk_clear");
+
+// ---- a window of rows ----
+
+extern fn CInt begin(Context* context, ZString title, Rect bounds, CUInt flags) @cname("nk_begin");
+extern fn void end(Context* context) @cname("nk_end");
+extern fn void layout_row_dynamic(Context* context, float height, CInt columns) @cname("nk_layout_row_dynamic");
+extern fn void label(Context* context, ZString text, CUInt align) @cname("nk_label");
+extern fn void label_wrap(Context* context, ZString text) @cname("nk_label_wrap");
+
+// ---- draw commands to vertices ----
+
+extern fn CUInt convert(Context* context, Buffer* commands, Buffer* vertices, Buffer* elements, ConvertConfig* config) @cname("nk_convert");
+extern fn DrawCommand* draw_begin(Context* context, Buffer* buffer) @cname("nk__draw_begin");
+extern fn DrawCommand* draw_next(DrawCommand* command, Buffer* buffer, Context* context) @cname("nk__draw_next");
+
+// ---- buffers ----
+
+extern fn void buffer_init_default(Buffer* buffer) @cname("nk_buffer_init_default");
+extern fn void buffer_init_fixed(Buffer* buffer, void* memory, usz size) @cname("nk_buffer_init_fixed");
+extern fn void buffer_info(MemoryStatus* status, Buffer* buffer) @cname("nk_buffer_info");
+extern fn void buffer_clear(Buffer* buffer) @cname("nk_buffer_clear");
+extern fn void buffer_free(Buffer* buffer) @cname("nk_buffer_free");
+extern fn void* buffer_memory(Buffer* buffer) @cname("nk_buffer_memory");
+
+// ---- font baking ----
+
+extern fn void font_atlas_init_default(FontAtlas* atlas) @cname("nk_font_atlas_init_default");
+extern fn void font_atlas_begin(FontAtlas* atlas) @cname("nk_font_atlas_begin");
+extern fn Font* font_atlas_add_from_memory(FontAtlas* atlas, void* memory, usz size, float height, FontConfig* config) @cname("nk_font_atlas_add_from_memory");
+extern fn void* font_atlas_bake(FontAtlas* atlas, CInt* width, CInt* height, CInt format) @cname("nk_font_atlas_bake");
+extern fn void font_atlas_end(FontAtlas* atlas, Handle texture, DrawNullTexture* null_texture) @cname("nk_font_atlas_end");
+extern fn void font_atlas_clear(FontAtlas* atlas) @cname("nk_font_atlas_clear");

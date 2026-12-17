@@ -20,6 +20,8 @@
     { "module": "darg::app", "why": "the window and the devices" },
     { "module": "darg::view", "why": "the renderer's side" },
     { "module": "darg::gl", "why": "the window and the GL context shared by the windowed programs" },
+    { "module": "darg::ui", "why": "the overlay's panel, laid out by Nuklear, which only the window's frame loop draws" },
+    { "module": "nuklear", "why": "the overlay's layout library, a C unit with its own allocator and state" },
     { "module": "darg::render_check", "why": "a windowed check" },
     { "module": "darg::model", "why": "the models' side: the simulation works from the sidecars' boxes and needs no mesh" },
     { "module": "darg::input", "why": "the input side of the command boundary" },

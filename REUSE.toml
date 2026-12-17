@@ -11,6 +11,20 @@ path = ["vendor/**"]
 SPDX-FileCopyrightText = "2022 C3 Language"
 SPDX-License-Identifier = "MIT"
 
+# Nuklear's header and licence, read at the commit toolchain/vendor.json records; the library's other files are ours and carry
+# their own tags. The licence offers MIT or the Unlicense, whichever the user prefers.
+[[annotations]]
+path = ["vendor/nuklear.c3l/nuklear.h", "vendor/nuklear.c3l/LICENSE"]
+SPDX-FileCopyrightText = "2017 Micha Mettke"
+SPDX-License-Identifier = "MIT OR Unlicense"
+
+# The overlay's font: ProggyClean.ttf is the TrueType of Tristan Grimmer's Proggy Clean, the font Nuklear ships in its extra_font
+# directory (the file is the one at the pinned commit of vendor/nuklear.c3l); the licence beside it is bluescan/proggyfonts' LICENSE.
+[[annotations]]
+path = ["content/fonts/ProggyClean.ttf", "content/fonts/ProggyClean.LICENSE"]
+SPDX-FileCopyrightText = "2004, 2005 Tristan Grimmer"
+SPDX-License-Identifier = "MIT"
+
 # Box3D, the pinned submodule physics/box3d (toolchain/box3d.json). The base is the licence in its LICENSE; the
 # exceptions below are the files that carry another one, each read from the notice in the file or beside it. Files
 # with their own SPDX tags keep them. `reuse --include-submodules lint` is the check: plain `reuse lint` does not read

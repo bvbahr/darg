@@ -287,6 +287,8 @@ def judge(frames):
     showroom_bmp = frames / "showroom.bmp"
     bare_bmp = frames / "bare.bmp"
     game = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp), "--bare", str(bare_bmp))
+    overlay_bmp = frames / "overlay.bmp"
+    shown = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--overlay", "--frames", "30", "--screenshot", str(overlay_bmp))
     check = run(frames, "render-check", "--content", str(ROOT / "content"))
     showroom = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
@@ -300,6 +302,7 @@ def judge(frames):
         problem
         for problem in (
             start_problem("darg", game),
+            start_problem("darg with the overlay", shown),
             start_problem("render-check", check),
             check_problem("showroom", showroom, 0),
             check_problem("showroom with only the road wheels", wheels, SHOWROOM_REFUSED),
@@ -320,7 +323,11 @@ def judge(frames):
     image.save(frames / "frame.png")
     bare = Image.open(bare_bmp).convert("RGB")
     bare.save(frames / "bare.png")
-    problems = frame_problems(image, bare, json.loads((ROOT / "content" / "look.json").read_text()))
+    look = json.loads((ROOT / "content" / "look.json").read_text())
+    problems = frame_problems(image, bare, look)
+    with_overlay = Image.open(overlay_bmp).convert("RGB")
+    with_overlay.save(frames / "overlay.png")
+    problems += overlay_problems(image, with_overlay, look["overlay"])
     if problems:
         print(f"smoke: the frame is wrong (see {frames / 'frame.png'}):")
         for problem in problems:
@@ -328,7 +335,7 @@ def judge(frames):
         return 1
     print(
         f"smoke: drew {FRAMES} frames; the sky and the course are as the look authors them, the 4x4 is at the middle, render-check passed, "
-        "and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
+        "the overlay is in the frame of --overlay and not in the other, and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
     )
     return 0
 
@@ -407,6 +414,34 @@ def grid_self_check():
         draw.line([(c + 480, 480), (c + 719, 719)], fill=(50, 50, 50), width=2)
     assert not grid_problems(grid), f"the grid check refuses a grid: {grid_problems(grid)}"
     assert not grid_problems(turned), f"the grid check refuses a grid turned 45 degrees: {grid_problems(turned)}"
+
+
+# Nuklear's window colour, which the panel is drawn in as it is on the screen (the render check reads it exactly; here it
+# tells a panel from a course that is not).
+PANEL_GREY = 45
+
+
+def panel_share(image, overlay):
+    """The share of the panel's body, inset from its edge, that is the window's grey: the first rows, past the border."""
+    margin = round(overlay["margin_pixels"])
+    left, right = margin + 8, margin + round(overlay["width_pixels"]) - 8
+    top, bottom = margin + 8, margin + 8 + round(overlay["row_pixels"]) * 4
+    total = grey = 0
+    for y in range(top, bottom):
+        for x in range(left, right):
+            total += 1
+            grey += all(abs(channel - PANEL_GREY) <= 3 for channel in image.getpixel((x, y)))
+    return grey / total
+
+
+def overlay_problems(without, with_overlay, overlay):
+    """The overlay is in the frame of the run that asked for it (--overlay) and not in the frame of the one that did not."""
+    problems = []
+    if panel_share(with_overlay, overlay) < 0.5:
+        problems.append(f"the frame of --overlay shows no panel: {panel_share(with_overlay, overlay):.2f} of its corner is the panel's grey")
+    if panel_share(without, overlay) > 0.05:
+        problems.append(f"the frame without --overlay shows a panel: {panel_share(without, overlay):.2f} of its corner is the panel's grey")
+    return problems
 
 
 def frame_problems(image, bare, look):

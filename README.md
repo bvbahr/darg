@@ -25,8 +25,9 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 | Put the follow camera back behind | C | right stick's click |
 | Fly the free camera, and back | Tab | |
 | Read the tuning with its override, the look, the course and the vehicle again and restart the drive, keeping the old one if any is refused | F5 | |
+| Show or hide the overlay: the speed, gear and revs, the command, each wheel's contact and travel, the tuning in force and what the last reload said | F1 | |
 
-`--tuning-override FILE` lays a partial tuning over `content/tuning.json` (the scripts' `content/scripts/*.tuning.json` are such files); F5 reads it again.
+`--tuning-override FILE` lays a partial tuning over `content/tuning.json` (the scripts' `content/scripts/*.tuning.json` are such files); F5 reads it again. `--overlay` starts with the overlay shown.
 
 ## Set up, build, run, test
 
@@ -46,7 +47,7 @@ Everything built goes under `DARG_BUILD` (`/scratch/$USER/darg` by default), nev
 
 - `content/` holds the simulation's tuning, the look (camera, light, colours), the course and the driving scripts, as language-free JSON to be loaded and validated at start.
 - `src/` holds the C3: `sim` (the simulation and the content loaders; it reaches no device, window or clock), `loop` (the fixed-step stepper), `input` (devices to commands, with the steering assistance), `view` (camera, look, model transform), `app` (the window, the devices, the renderer) and `tests`.
-- `vendor/` holds the SDL3 and OpenGL bindings copied from c3lang/vendor, pinned in `toolchain/vendor.json`.
+- `vendor/` holds the SDL3 and OpenGL bindings copied from c3lang/vendor, and the Nuklear header (as a release of its own repository) with our C3 binding and build of it, all pinned in `toolchain/vendor.json`.
 - `physics/` holds Box3D as a submodule at the Goose line's revision (`physics/box3d`) and the test-only C that states its layout (`physics/probe`); the C3 binding is `src/physics`.
 - `toolchain/` pins the vendored bindings (`vendor.json`), Box3D (`box3d.json`), the minimum SDL3's symbols (`sdl3-3.2.10-symbols.txt`), the vehicle sources by digest (`vehicle-sources.json`) and lists the system packages (`apt-packages.txt`).
 - `fixtures/` holds language-free reference data from the Goose line's tests: loader inputs and refusals, paving inputs with their expected slabs and tiles, and the golden classic 4x4 that skelly's own code produced.
