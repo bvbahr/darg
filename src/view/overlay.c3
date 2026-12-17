@@ -72,7 +72,7 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 
 // A line of the overlay's own words, wrapped to `columns` at its spaces, where it must be, so that a figure past the edge of
 // the panel moves to the next row and is never cut off. (The look refuses fewer columns than the longest of these lines takes
-// at its widest, so a wrap is rare: it is for the numbers that grow past what is shown.)
+// with the shipped figures, so a wrap is rare: it is for the numbers that grow past what is shown.)
 fn void say(String line, usz columns, List{String}* out) => wrap("", "  ", line, columns, out);
 
 // "R" for reverse, else the forward gears counted from 1.

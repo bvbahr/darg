@@ -196,18 +196,46 @@ fn void a_line_of_the_looks_columns_fits_the_panel() @test
 	};
 }
 
+// Each of the look's figures within its bound and their rows past Nuklear's 16 bits: refused before Nuklear sees it, and the
+// next, smaller panel is made (the frame loop hides the overlay on a refusal and goes on, as it does for a panel too large).
+fn void a_panel_past_nuklears_coordinates_is_refused_before_nuklear_and_the_next_one_is_made() @test
+{
+	panel::Panel panel;
+	make(&panel);
+	defer panel.free();
+	look::Overlay look = shipped();
+	look.row_pixels = 8192.0f;
+	@pool()
+	{
+		String[] rows = mem::talloc_array(String, 16);
+		foreach (&line : rows) *line = "speed";
+		screen::Layer? refused = panel.compose(rows, &look);
+		assert(@catch(refused) == panel::PANEL_OUT_OF_RANGE, "16 rows of 8192 pixels, 131144 high, were not refused as out of range");
+		look = shipped();
+		look.margin_pixels = 8192.0f;
+		look.width_pixels = 8192.0f;
+		String[] few = { "speed" };
+		assert(!@catch(panel.compose(few, &look)), "a panel of the least rows at the largest margin and width, 16384 across, was refused");
+		look = shipped();
+		screen::Layer again = panel.compose({ "speed" }, &look)!!;
+		assert(again.vertices.len > 0, "the panel made nothing after a refusal");
+	};
+}
+
 fn void a_panel_too_large_for_its_memory_is_refused_and_the_next_one_is_made() @test
 {
 	panel::Panel panel;
 	make(&panel);
 	defer panel.free();
 	look::Overlay look = shipped();
+	// Rows of 8 pixels, so that the window stays within Nuklear's coordinates and what is refused is the panel's memory.
+	look.row_pixels = 8.0f;
 	@pool()
 	{
-		String[] many = mem::talloc_array(String, 3000);
+		String[] many = mem::talloc_array(String, 2500);
 		foreach (&line : many) *line = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
 		screen::Layer? refused = panel.compose(many, &look);
-		assert(@catch(refused) == panel::PANEL_TOO_LARGE, "a panel of 3000 full rows was not refused");
+		assert(@catch(refused) == panel::PANEL_TOO_LARGE, "a panel of 2500 full rows was not refused");
 		screen::Layer again = panel.compose({ "speed" }, &look)!!;
 		assert(again.vertices.len > 0, "the panel made nothing after a refusal");
 	};

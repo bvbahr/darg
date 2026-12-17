@@ -28,7 +28,11 @@ const float WINDOW_PADDING = 4.0f;
 const float ROW_SPACING = 4.0f;
 const float BORDER = 2.0f;
 
-faultdef FONT_REFUSED, CONTEXT_REFUSED, PANEL_TOO_LARGE;
+// The farthest a window's edge may be from the frame's corner: Nuklear narrows a window's height to 16 bits unsigned and its
+// coordinates to 16 bits signed (nuklear.h, nk_begin_titled and nk_panel_begin), so past this a panel is drawn wrong, not clipped.
+const double MOST_EDGE = 32767.0;
+
+faultdef FONT_REFUSED, CONTEXT_REFUSED, PANEL_TOO_LARGE, PANEL_OUT_OF_RANGE;
 
 struct Panel
 {
@@ -122,10 +126,15 @@ fn float height_of(look::Overlay* look, usz rows)
 
 // The panel with `lines` as its rows, in the top left corner of the window at the look's margin, as a layer of triangles. The
 // layer is the panel's until it makes another. PANEL_TOO_LARGE, with the panel left to make another, if the triangles do not
-// fit the panel's memory or its runs.
+// fit the panel's memory or its runs, and PANEL_OUT_OF_RANGE, before Nuklear is given anything, if an edge of the window would
+// be past what Nuklear holds (the look bounds each of its figures, not the rows the overlay's lines make of them, and the
+// lines grow with the paths and the reload report, so only here are the whole window's edges known).
 fn screen::Layer? Panel.compose(&self, String[] lines, look::Overlay* look)
 {
 	assert(self.ready, "composing with a panel that was not made");
+	double right = (double)look.margin_pixels + (double)look.width_pixels;
+	double bottom = (double)look.margin_pixels + (double)lines.len * (double)look.row_pixels + (double)(lines.len > 0 ? lines.len - 1 : 0) * ROW_SPACING + 2.0 * WINDOW_PADDING + 2.0 * BORDER;
+	if (!(right <= MOST_EDGE && bottom <= MOST_EDGE)) return PANEL_OUT_OF_RANGE~;
 	nuklear::Rect bounds = { look.margin_pixels, look.margin_pixels, look.width_pixels, height_of(look, lines.len) };
 	if (nuklear::begin(&self.context, "overlay", bounds, nuklear::WINDOW_BORDER | nuklear::WINDOW_NO_SCROLLBAR | nuklear::WINDOW_NO_INPUT))
 	{
