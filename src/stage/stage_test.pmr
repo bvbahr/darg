@@ -1,10 +1,11 @@
 import "std/vecmath"
-import "assets/classic_fixture"
-import "assets/vehicle_load"
+import "vendor/sdl3"
 import "content/assembly"
 import "content/course"
 import "content/glb"
 import "content/mass"
+import "content/scene"
+import "loader/content_files"
 import "render/render"
 
 // A made vehicle's models, each a few primitives of a different size, and the parts that place them: every model
@@ -119,62 +120,39 @@ fn made_course(allocator: *mut mem::Allocator) -> course::Course {
     )
 }
 
-// Builds what Stage.build builds, minus the GPU, of `vehicle` and `course` in arenas that fail at the formulas' own
-// bytes, which the program's arenas carry room_for over, and asserts the use stays within them: the stage keeps what
-// kept_bytes counts, and the scratch takes what build_bytes counts.
-#alloc fn builds_within_the_bytes_asked_for(vehicle: *assembly::Assembly, course: *course::Course, label: Str) {
+// Stage.build itself, in arenas that fail at the formulas' own bytes: the program's arenas carry room_for over them, so
+// a build that takes more than a formula counts fails here while the program still runs. Closes the stage it builds.
+// needs: the window's GL context current
+#alloc fn builds_in_the_bytes_counted(look: scene::Scene, vehicle: *assembly::Assembly, course: *course::Course) {
     let mut kept_arena = #alloc mem::Arena.create(kept_bytes(vehicle, course), name = "stage")
     let mut mesh_arena = #alloc mem::Arena.create(build_bytes(vehicle, course), name = "meshes")
     let mut kept       = mut kept_arena.allocator()
     let mut meshes     = mut mesh_arena.allocator()
-    let own pieces     = Array[own Piece].with_cap(&mut kept, piece_count(vehicle))
-    for model in vehicle.models {
-        for primitive in model.primitives {
-            let _ = render::vertices(&mut meshes, primitive.positions, primitive.normals)
-        }
-    }
-    let painted = CourseVertices.of(&mut meshes, course)
-    let own grounds = Array[own Piece].with_cap(&mut kept, painted.grounds.len())
-    let own targets = Array[own Piece].with_cap(&mut kept, painted.targets.len())
-    let _ = pieces_at(&mut kept, vehicle, NO_WHEELS)
+    let own built      = #alloc Stage.build(&mut kept, &mut meshes, look, vehicle, NO_WHEELS, course)
     let _ = render::DrawList.with_cap(&mut kept, draws_most(vehicle, course))
-    assert(kept_arena.usage().peak <= kept_bytes(vehicle, course), "${label}: the stage keeps ${kept_arena.usage().peak} bytes, kept_bytes counts ${kept_bytes(vehicle, course)}")
-    assert(mesh_arena.usage().peak <= build_bytes(vehicle, course), "${label}: the scratch takes ${mesh_arena.usage().peak} bytes, build_bytes counts ${build_bytes(vehicle, course)}")
-    for piece in consume(own pieces) {
-        render::close(own piece.mesh)
-    }
-    for piece in consume(own grounds) {
-        render::close(own piece.mesh)
-    }
-    for piece in consume(own targets) {
-        render::close(own piece.mesh)
-    }
-}
-
-// The classic 4x4 on the shipped course, the stage's real load, builds in the bytes its formulas ask for: the use
-// of 84 and 88 percent that the exit memory report shows is the formulas' own slack, and the program's arenas carry
-// room_for over it, so they stand at 67 and 70 percent, off the report's flag.
-#alloc fn test_the_real_vehicle_on_the_real_course_builds_in_the_bytes_asked_for() {
-    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES + course_files::LOAD_BYTES, name = "real")
-    let mut allocator = mut arena.allocator()
-    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
-    let mut packed    = mut packs.allocator()
-    let fetched = classic_fixture::fetched(&mut packed) orelse return
-    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, vehicle_load::CLASSIC_4X4) orelse err {
-        panic("${err}")
-    }
-    let course = shipped(&mut allocator)
-    #alloc builds_within_the_bytes_asked_for(&loaded.assembled, &course, "the classic 4x4 on the shipped course")
+    close(own built)
 }
 
 // A vehicle and a course several times the real ones build in the bytes their formulas ask for, so a heavier vehicle
-// or course does not fail where the real ones do not.
-#alloc fn test_a_heavier_vehicle_and_course_build_in_the_bytes_asked_for() {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "made")
-    let mut allocator = mut arena.allocator()
-    let vehicle = made_vehicle(&mut allocator)
-    let course  = made_course(&mut allocator)
-    #alloc builds_within_the_bytes_asked_for(&vehicle, &course, "the made vehicle and course")
+// or course does not fail where the real ones do not. It runs where the display is, as the real load's does in
+// src/main_test.pmr.
+#alloc fn test_gl_a_heavier_vehicle_and_course_build_in_the_bytes_counted() {
+    let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
+    let mut setup       = mut setup_arena.allocator()
+    if not (#alloc render::has_display(&mut setup)) then return
+    let content = content_files::Content.load(&mut setup, &tuning_source::Source.of("content")) orelse err {
+        panic("${err}")
+    }
+    let window = content.scene.window
+    let own view = #alloc sdl3::GlWindow.open(&mut setup, "stage_test", window.width, window.height, hidden = true, vsync = false) orelse err {
+        panic("${err}")
+    }
+    let mut made_arena = #alloc mem::Arena.create(64 * mem::MB, name = "made")
+    let mut made       = mut made_arena.allocator()
+    let vehicle = made_vehicle(&mut made)
+    let course  = made_course(&mut made)
+    #alloc builds_in_the_bytes_counted(content.scene, &vehicle, &course)
+    sdl3::close(own view)
 }
 
 // The program's arenas are a quarter over what the formulas count, and an empty stage asks for nothing more.
