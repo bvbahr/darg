@@ -7,11 +7,11 @@ owner:
 created: 2026-12-17
 awaiting: owner
 success_criteria:
-  - 'Slopes, bumps and kerbs have gates on the 4x4 at the game''s step, in test-owned worlds that copy the proving ground''s features (DESIGN.md R1 to R3 and R10): it climbs, refuses, holds and descends the grades and crosses the side slopes within bounds worked from the rig; at the course''s authored speeds the kerbs, humps, washboard w1, rubble, causeway and ledges are struck and crossed, or met as walls, without tunnelling or launch; the exceptions are only those question 4 of DESIGN.md lets stand, each recorded with its run'
-  - 'Jumps and landings stay within sink, finiteness and settle bounds (R4, R5; B-EA6ZAZUCLD7INNAF): posed drops level, pitched, rolled onto one side, onto one wheel and onto three (a platform under three wheels), on its side and on its roof, from 2.0 m and from 6.6 m, each wheel-first pose asserting its contact order; J1 and J2 at their authored and reconciled speeds fly within 0.02 m of the parabola from their take-off state and land with a sink of at most 0.05 m'
-  - 'Rollover happens where physics says it should (R6): on the course''s surfaces the car slides before it tips, on grip ground its inner wheels lift within 5 % of the compliant per-side prediction, and slid sideways into a kerb it stays upright at 0.9 and goes over at 1.1 of its per-side critical sliding velocity at impact; the recovery question 5 of DESIGN.md settles is gated from a car settled on its roof (R7)'
+  - 'Slopes, bumps and kerbs have gates on the 4x4 at the game''s step, in test-owned worlds that copy the proving ground''s features (DESIGN.md R1 to R3 and R10): it climbs, refuses, holds and descends the grades and crosses the side slopes within bounds worked from the rig; at the course''s authored speeds the kerbs, humps, washboard w1, rubble, causeway and ledges are struck and crossed, or met as walls, without tunnelling or launch; the exceptions are only those question 4 of DESIGN.md lets stand (washboard w2, and the slow 0.19 m kerb gated on its bounded outcome), each recorded with its run'
+  - 'Jumps and landings stay within sink, finiteness and settle bounds (R4, R5; B-EA6ZAZUCLD7INNAF): posed drops level, pitched, rolled onto one side, onto one wheel and onto three (a platform under three wheels), on its side and on its roof, from 2.0 m and from 6.6 m, each wheel-first pose asserting its contact order; J1 and J2 from their shipped starts, J1 at two fixed lip speeds, and J1 at its reconciled lip speed, each run''s lip speed asserted, fly within 0.02 m of the parabola from their take-off state and land with a sink of at most 0.05 m'
+  - 'Rollover happens where physics says it should (R6): on the course''s surfaces the car slides before it tips, on grip ground its inner wheels lift within 5 % of the compliant per-side prediction, and slid sideways into a kerb it stays upright when struck at 0.85 to 0.90 and goes over when struck at 1.10 to 1.15 of its per-side critical sliding velocity, each impact speed asserted inside its window; the recovery question 5 of DESIGN.md settles is gated from a car settled on its roof (R7)'
   - 'A wheel-joint failure is reproduced in a test at the game''s settings with its controls (continuous collision off, 480 Hz) and its conditions in the test''s header, and recorded as a learning, before any decision superseding D-NX224MMW3L42D7YP plans cast-based wheels (R9)'
-  - 'The automatic gearbox holds its gear while no driven wheel is grounded, and a matched run without the hold shifts in the air, so the hold is shown to prevent a real shift (R8; B-DTCOKS3Q6YYFOX7M); the change is reviewed by S5a''s lead'
+  - 'The automatic gearbox holds its gear while no driven wheel is grounded, once one has been since the car was built or placed, and a matched run without the hold shifts in the air, so the hold is shown to prevent a real shift; a car built or placed and not yet grounded still takes reverse at once, and W2.4''s drivetrain tests pass unchanged (R8; B-DTCOKS3Q6YYFOX7M); the change is reviewed by S5a''s lead'
   - 'J1''s lip speed is reconciled (B-FT6UP4XCLR5DH2AK): measured on the shipped course from s5b_jump_j1_standing after S5a''s drive has merged, the start and its note are set so that the car lands where question 3 of DESIGN.md says'
   - 'W0 to W12 and W2.4 still pass on the 4x4 at their unchanged thresholds and rates after every pull request of this slice (milestone PLAN, "What parity fixes")'
   - 'The owner drives the grades, the rough ground, the jumps and the rollover rig with keyboard and gamepad and returns notes on a dert sheet that records the build and tuning identity'
@@ -34,10 +34,10 @@ In:
 
 Out:
 - the drivetrain, the tyre and the pedals' mechanism and tuning (S5a), the hill hold among them, which S5a makes as question 2 of DESIGN.md has it;
-- low range, unless the owner takes question 1 (b);
+- low range, unless the owner takes question 1 (b); PR 6 measures whether high range climbs dirt to its grip (R1.8), and a shortfall goes back to the owner and S5a;
 - props and the second vehicle and its reset (S5c);
 - cast-based wheels, a finer step, or any fix of the joint failure R9 pins (a later decision superseding D-NX224MMW3L42D7YP);
-- physical self-righting, unless the owner takes question 5 (b);
+- physical self-righting, unless the owner takes question 5 (c);
 - the wheels on the axle beams (B-6HQ4DFTH67RYX6NT), which stays backlog unless R10's crossed ground fails through the independent corners and the owner widens the scope;
 - contact filters and pre-solve callbacks (D-PV3AU6XJN4FGTJT5).
 
@@ -67,7 +67,9 @@ Awaiting the owner's answers to DESIGN.md's six questions: 1. low range and the 
 - [ ] backlog: the course's rubble, causeway and ledges carry starts for S5b and were in no Goose gate; R10 runs them, and what it finds may want a course or criterion change
 - [ ] backlog: B-EA6ZAZUCLD7INNAF is a Goose item promoted into the Goose S5b and has no copy on this line; R4 carries its note here, and nothing on this line needs closing for it
 - [ ] process: the Goose design's "Today" figures were measured under Goose's old friction mixing (dirt 0.504) and differ from this line's (0.650), so a C3 slice adapted from a Goose design reads its bounds' derivations and never its figures
+- [ ] process: a reviewer without git could not read the Goose branch's commits the design leans on; a design adapted from another line's unmerged branch should come with that branch's documents exported for its reviewer
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 design, plan and six owner questions drafted from the Goose S5b (U-UDMA444MQHUP43DM at d4e4fb3, its design at c575a8c and its owner's answers at afe1778) and the C3 line as of c3 281166a
+- 2026-12-17 revised on review round 1: the gear hold armed only once grounded since placement (W2.4's reverse from a fresh car), the side slope measured per axle on a longer face, the tipping factor as a / g, two-sided impact windows, the rail's exposed 0.25 m, crossed ground's contact, launch and tunnelling bounds and its failure rule, the jumps from their shipped starts and the reconciled lip speed, low range's claim made conditional on a C3 climb measurement (R1.8), and the slow 0.19 m kerb put into question 4
