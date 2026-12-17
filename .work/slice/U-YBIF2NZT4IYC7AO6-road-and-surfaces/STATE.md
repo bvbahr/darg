@@ -5,6 +5,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - S5a has taken each note in hand
   - Acceleration, braking and cornering at road speed (100 km/h) have gates on the 4x4, each derived from skelly's values or a stated physical bound, at the game's step
@@ -60,8 +61,7 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held for the owner: eight gate calls on two dert sheets. Step 7 (approved by astra) has five, in /opt/coding/share/darg/s5a-step7/s5a-step7.ask.json: g9-anti-roll, g6-datum, g7-filter, g7-ice-held-speed and g7-circle-tolerance. Step 8 (approved by astra apart from these) has three, in /opt/coding/share/darg/s5a-step8/s5a-step8.ask.json: g8-ice-reference, g8-grip-drop-window and g8-reference-held-speed; G8 stays red on eight checks until they are answered. Then fold the answers into DESIGN, apply them, rerun G8 if cornering changed, and go on to step 9.
 
 ## Evidence
 `src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite's test task takes 37–42 s on this host, 85 s on astra's). Game step, ground 0.9:
