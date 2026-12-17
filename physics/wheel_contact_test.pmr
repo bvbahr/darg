@@ -1911,6 +1911,9 @@ fn passes_of(self: Law, before: State, later: State) -> Passes {
 // no bound on the contact's impulse between the endpoints is needed (the contact clamps the accumulated impulse, which the
 // biased solve may push beyond what the unbiased relax leaves). The displacement as the states show it is the position's
 // difference, so the rounding of the integration and the positions (`N_HEIGHTS` operations at the heights) is added to the size.
+// The bound is CONDITIONAL: the poses it reads come from separately finalised prefix runs, which are not exact replays of the
+// continuous run (see `test_wheel_contact_spring_force_prefix`: the whole-step prefix is measured to equal the continuous run to
+// rounding, a shorter prefix cannot be measured), and on no continuous-collision correction on these rigs.
 fn relax_cdot_reach(self: Law, before: Pose, after: Pose) -> f32 {
     return self.relax_reach(before, after) * (1.0 + (N_HEIGHTS * 0.5 * math32::EPSILON_F32))
 }
@@ -2092,6 +2095,33 @@ let READ_STEPS: [3]int = [11, 17, 29]
                     assert(apart, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: no sub-step's solve pass saw a speed other than the relax pass's, beyond rounding")
                     assert(changed, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: no sub-step's relax contact pass changed the wheel's speed, beyond rounding")
                 }
+            }
+        }
+    }
+}
+
+// The height bound of the relax speed (`relax_cdot_reach`) reads the heights of adjacent poses from separately finalised prefix
+// runs, which are not exact replays: the finalisation (continuous collision, restitution, the angular cap) runs for the
+// prefix's own shorter step. A prefix of every sub-step IS the whole step, so the one divergence this can measure is the
+// whole-step prefix against the continuous run's step; for a shorter prefix it cannot be measured, and the bound is conditional
+// on the divergence there being as small, and on no continuous-collision correction on these rigs (a correction would also
+// act in the whole-step prefix, which this would show). The tolerance is the rounding the bound's factor already carries
+// (`N_HEIGHTS` operations on the heights), so a divergence inside it adds nothing to the bound.
+#alloc fn test_wheel_contact_spring_force_prefix() {
+    for setting in law_settings() {
+        for rig in controls(setting, LIFTING_SPEED, BODY_HERTZ) {
+            let count = rig.setting.sub_steps
+            let h     = sub_step_length(rig.setting)
+            for steps in READ_STEPS {
+                let prefix     = #alloc state_of(rig, steps, count)
+                let continuous = #alloc state_of(rig, steps + 1, 0)
+                let height     = prefix.pose.height + continuous.pose.height
+                let position   = N_HEIGHTS * 0.5 * math32::EPSILON_F32 * height
+                let velocity   = N_HEIGHTS * 0.5 * math32::EPSILON_F32 * (height / (h * f32(count)))
+                println("| ${setting.rate} | ${setting.sub_steps} | ${name_of(rig)} | ${steps} | travel ${abs(prefix.pose.travel - continuous.pose.travel)} of ${position} | wheel ${abs(prefix.pose.wheel_vy - continuous.pose.wheel_vy)} chassis ${abs(prefix.pose.chassis_vy - continuous.pose.chassis_vy)} of ${velocity} |")
+                assert(abs(prefix.pose.travel - continuous.pose.travel) <= position, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's travel differs from the continuous run's by ${abs(prefix.pose.travel - continuous.pose.travel)}, rounding allows ${position}")
+                assert(abs(prefix.pose.wheel_vy - continuous.pose.wheel_vy) <= velocity, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's wheel speed differs from the continuous run's by ${abs(prefix.pose.wheel_vy - continuous.pose.wheel_vy)}, rounding allows ${velocity}")
+                assert(abs(prefix.pose.chassis_vy - continuous.pose.chassis_vy) <= velocity, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's chassis speed differs from the continuous run's by ${abs(prefix.pose.chassis_vy - continuous.pose.chassis_vy)}, rounding allows ${velocity}")
             }
         }
     }
