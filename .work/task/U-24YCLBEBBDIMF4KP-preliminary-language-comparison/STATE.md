@@ -5,6 +5,7 @@ owner:
   - BR
   - claude
 created: 2026-12-17
+awaiting: the owner's answers on the rating sheet
 success_criteria:
   - A report on the dert shelf compares the three lines on toolchain, development friction, FFI, correctness and ecosystem, each finding marked as caused by the language or a library and as measured or not, gaps shown
   - The report has a separate subjective section on how nice each language and its tooling is to work with, drawn from the same exercise written in all three by coders who each wrote all three in a different order
@@ -25,12 +26,16 @@ Out: step cost, effort and delivery speed as scores, naming a winner, any change
 The comparison point is S4: closed on Goose, driving on pomar with three W gate tasks held on the owner, code complete on C3 and awaiting the owner's first drive. The pins compared are the lines' own.
 
 ## Next
-Three coders write the exercise while the lead reads the record and the ecosystems; then the report, its review and the owner's sheet.
+Held for the owner's ratings, which belong beside the coders' in the report. Once they are in: add them, mark the sheet applied, note what they say the full comparison should measure, and close.
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Report, exercise, coders' reports and diaries, lead's probes and both reviews: gpc21:/opt/coding/share/darg/language-comparison (shelf, pushed)
+- Subjective section: three coders, orders Goose/pomar/C3, pomar/C3/Goose and C3/Goose/pomar
+- Review by astra: nine findings, all acted on; its second pass left four wording fixes, applied in its own words and not reviewed again
+- Owner's sheet: rating.ask.json beside the report, `dert check` sound
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -39,7 +44,7 @@ Three coders write the exercise while the lead reads the record and the ecosyste
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] backlog: main's pre-push check should not depend on which python3 is first on PATH; the host's mise shim fails it in the pushed copy
+- [x] backlog: main's pre-push check should not depend on which python3 is first on PATH (B-TWBWVW6LHTCCHWBW)
 
 ## Log
 - 2026-12-17 initialized
