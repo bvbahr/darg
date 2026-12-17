@@ -145,15 +145,16 @@ fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, Tyre* tyre)
 
 const int MAX_PRISM_POINTS = 64;
 
-// The corners of a tyre's prism (`tyre.sides` of 3 to 32), in the body's frame, each on the radius `inset` less than the tyre's
-// and each end `inset` in from its width: the tyre itself at 0, and a smaller one inside it to ask a query of. A corner of the
-// rim is then drawn in by `inset` times sqrt(2) along its diagonal. Returns how many.
+// The corners of a tyre's prism (`tyre.sides` of 3 to 32), in the body's frame: the tyre itself at 0, and for `inset` the
+// prism with each face moved `inset` in, which holds exactly the points further than `inset` from the tyre's surface. Each
+// end is `inset` in from its width, and each flat's distance from the axle (the radius times cos(pi / sides)) is `inset`
+// less, which puts its corners on a radius less by `inset` / cos(pi / sides). Returns how many.
 fn int prism_points(Tyre* tyre, float inset, physics::Vec3[MAX_PRISM_POINTS]* points)
 {
 	int sides = tyre.sides;
 	assert(sides >= 3 && sides <= 32, "a tyre's prism has 3 to 32 sides");
 	float half = 0.5f * tyre.width - inset;
-	float radius = tyre.radius - inset;
+	float radius = tyre.radius - inset / (float)math::cos(math::PI / (double)sides);
 	for (int side = 0; side < sides; side++)
 	{
 		float angle = 2.0f * math::PI * (float)side / (float)sides;

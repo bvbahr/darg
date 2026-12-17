@@ -142,11 +142,9 @@ fn void a_beam_overhead_does_not_refuse_a_clear_start() @test
 }
 
 // A kerb under the front left tyre, which the vehicle envelope (it starts 5 cm above the ground) does not reach. The tyre
-// stands on the ground at its start, its hub 0.375 m up (0.368 m of the site and the export's 7 mm), and the check reaches
-// 2.5 mm inside its radius: a start's ground may be 2 mm off, so a tyre may be in it by that much, and Box3D's query counts
-// a shape within its 0.5 mm overlap slop as overlapping, which the 0.5 mm over makes up for. So a tyre in by up to the
-// ground's 2 mm is clear and one in by more is not: a kerb 3 cm high is refused, so is one 4 mm high, and one 1 mm high is
-// not. The kerb lies under the site, 1.34 m ahead of the start and 0.743 m to its left, and is buried to the top given
+// stands on the ground at its start, its hub 0.375 m up (0.368 m of the site and the export's 7 mm), and a shape may reach
+// 2.5 mm into it (a start's ground may be 2 mm off, and the 0.5 mm over keeps the float's noise from refusing one that is).
+// A kerb 3 cm high is refused, so is one 4 mm high, and one 1 mm high is not. The kerb lies under the site, 1.34 m ahead of the start and 0.743 m to its left, and is buried to the top given
 // (its box is 0.3 m, the smallest an element may be).
 fn String kerb_to(
 	float top
@@ -200,20 +198,27 @@ fn void a_prism_tyre_standing_on_a_corner_is_refused_by_the_same_touch() @test
 	sim.destroy();
 }
 
-// A crate whose lower inner corner stands `into` metres inside the front left tyre's outer rim along both the axle and the
-// radius, at the bottom of a twelve-sided tyre (a corner at 180 degrees, so the rim's corner is straight down at the ground).
-// The corner's depth along the rim's diagonal is `into` times sqrt(2). The check draws the rim's corner in by 2.5 mm along that
-// diagonal (1.77 mm each way): a crate in by 1 mm each way (1.4 mm) is clear, and one in by 2 mm each way (2.8 mm, which
-// drawing the rim in by 2.5 mm each way, 3.5 mm along the diagonal, would pass) is refused.
-fn String crate_at_the_rim(float into)
+// The front left wheel of the 4x4 as a tyre of `sides` sides makes it.
+fn wheel::Def front_left_wheel(int sides)
 {
 	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
-	tuning.vehicle.tyre_sides = 12;
+	tuning.vehicle.tyre_sides = sides;
 	rig::Rig rig;
 	content::Refusal refusal;
 	sim::CarSource* car = pinned_car::source();
 	assert(rig::derive(car.assembly, car.vehicle, car.tuning, &tuning, &rig, &refusal), "the rig: %s", refusal.message());
-	wheel::Def* front = &rig.corners[rig::FRONT_LEFT].wheel;
+	return rig.corners[rig::FRONT_LEFT].wheel;
+}
+
+// A crate whose lower inner corner stands `into` metres inside the front left tyre's outer rim along both the axle and the
+// radius, at the bottom of a twelve-sided tyre (a corner at 180 degrees, so the rim's corner is straight down at the ground).
+// The deepest point of the crate is the corner, `into` from the end and from the flat (the flats beside it fall away at 15
+// degrees, so its depth below them is `into` times cos 15 degrees): the reach is `into` however the corner is approached, and
+// the distance along the rim's diagonal, `into` times sqrt(2), is not a depth. A crate in by 2 mm each way (1.93 mm deep) is
+// clear, one in by 3 mm each way (2.90 mm deep) is refused.
+fn String crate_at_the_rim(float into)
+{
+	wheel::Def front = front_left_wheel(12);
 	// The start is (0, 0, -10) turned to face +z, the ground at 0, the hub a radius up.
 	float x = front.site.x + 0.5f * front.tyre.width - into + 0.3f;
 	float y = into - 0.3f;
@@ -226,17 +231,38 @@ fn String crate_at_the_rim(float into)
 	);
 }
 
-fn void a_prop_at_the_rims_diagonal_is_refused_by_the_touch_along_it() @test
+fn void a_prop_at_the_rim_is_refused_by_its_depth_and_not_by_its_diagonal() @test
 {
 	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
 	tuning.vehicle.tyre_sides = 12;
-	refuses_with("a crate in by 2 mm each way at the rim", tuning, fixtures::fixture_course_texts()
-		.mutated("ground.json", "\"props\": [", crate_at_the_rim(0.002f)), "the front left wheel of the 4x4, where it spawns, overlaps \"rim\"");
+	refuses_with("a crate in by 3 mm each way at the rim", tuning, fixtures::fixture_course_texts()
+		.mutated("ground.json", "\"props\": [", crate_at_the_rim(0.003f)), "the front left wheel of the 4x4, where it spawns, overlaps \"rim\"");
 	course::Course loaded;
 	defer loaded.free();
-	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"props\": [", crate_at_the_rim(0.001f)), &loaded);
+	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"props\": [", crate_at_the_rim(0.002f)), &loaded);
 	sim::Sim sim = sim_scene::make(&tuning, &loaded);
 	sim.destroy();
+}
+
+// Level ground a start may stand off by 2 mm, 1.9 mm in the tyre, is no overlap whichever way the tyre meets it: on a corner
+// (twelve sides, one straight down) and on a flat (seven, whose lowest flat lies below the hub by the radius times cos(pi / 7),
+// not the radius: the kerb rises by the difference first). 3 mm is deeper than the check allows, on either.
+fn void level_ground_1_9_mm_in_a_tyre_is_clear_on_a_corner_and_on_a_flat_and_3_mm_is_not() @test
+{
+	foreach (int sides : { 12, 7 })
+	{
+		wheel::Def front = front_left_wheel(sides);
+		// The corner of twelve is at the radius straight down; the flat of seven is nearer the hub.
+		float lowest = sides == 12 ? 0.0f : front.tyre.radius - front.tyre.radius * (float)math::cos(math::PI / (double)sides);
+		tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+		tuning.vehicle.tyre_sides = sides;
+		course::Course loaded;
+		defer loaded.free();
+		fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(lowest + 0.0019f)), &loaded);
+		sim::Sim sim = sim_scene::make(&tuning, &loaded);
+		sim.destroy();
+		refuses_with(string::tformat("%d sides, ground 3 mm in", sides), tuning, fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(lowest + 0.003f)), KERB_REFUSED);
+	}
 }
 
 fn void refuses_with(String name, tuning::Tuning tuning, fixtures::CourseTexts texts, String mentions)

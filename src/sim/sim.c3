@@ -38,19 +38,20 @@ import darg::sim::wheel;
 import darg::sim::world;
 import std::math;
 
-// How far inside the tyre the spawn check reaches, all round: a tyre standing on the ground at its start touches it, and that
-// is no overlap. A start's ground may be up to `START_GROUND_TOLERANCE` off the start's height and the tyre rests on it
-// where the standing height puts it, so the tyre may be that far in; and Box3D itself reports shapes as touching up to its
-// overlap slop (0.1 of the 5 mm linear slop, B3_OVERLAP_SLOP), which a query of a tyre that touches must not count. A
-// kerb under the tyre by more than their sum is a real overlap.
-const float TYRE_TOUCH = course_world::START_GROUND_TOLERANCE + 0.0005f;
+// How deep into the tyre a course shape may reach at the spawn: a tyre standing on the ground at its start touches it, and
+// that is no overlap. A start's ground may be up to `START_GROUND_TOLERANCE` off the start's height and the tyre rests on it
+// where the standing height puts it, so the tyre may be that far in, and 0.5 mm over that keeps the float's noise from
+// refusing a start the course allows. Depth is how far inside the tyre's surface the shape's deepest point lies.
+const float TYRE_DEPTH = course_world::START_GROUND_TOLERANCE + 0.0005f;
 
-// How far each of a prism tyre's corners is drawn in along the radius, and along the axle. A corner of the rim is drawn in
-// by both, so it retreats by their length, and no corner of the check's prism is further than `TYRE_TOUCH` inside the tyre
-// along any direction: (TYRE_TOUCH / sqrt(2)) on each axis is TYRE_TOUCH along the rim's diagonal, where the two are equal.
-// Drawing both in by TYRE_TOUCH would pull that corner in by TYRE_TOUCH * sqrt(2) (3.5 mm), and a prop in the rim's diagonal by
-// 2.8 mm would pass. The price is that a flat is drawn in by less than the touch, so the check is the stricter there.
-const float PRISM_RETREAT = TYRE_TOUCH * 0.70710678f;
+// How far the spawn check's tyre is drawn in on every face (a sphere's radius, a prism's flats and ends, each by the same
+// distance) so that a shape overlaps it only where it is deeper than `TYRE_DEPTH`: the points of a convex shape further than
+// that from its surface are exactly the ones inside the shape drawn in so, in every direction at once: a rim's corner is
+// drawn in by more than the faces are, and a point there is no deeper than the faces it is nearest. Box3D's query counts shapes within its overlap slop (0.1 of the 5 mm linear slop, B3_OVERLAP_SLOP) as overlapping, so
+// they are drawn in by that much more. Box3D has no query for the depth of a shape in a hull or in the world's shapes at
+// large: a distance reads zero where shapes overlap, and the manifold calls take a hull and a triangle or a hull, not a shape
+// of the world.
+const float TYRE_DRAWN_IN = TYRE_DEPTH + 0.0005f;
 
 // What the 4x4 is built from, read by the caller from the sources and the content: the assembly of the vehicle the
 // tuning names, its typed vehicle, and the vehicle tuning. All three are borrowed, and are not kept.
@@ -138,8 +139,9 @@ fn bool create(Tuning* tuning, course::Course* course, CarSource* source, Sim* s
 
 // Whether the car, where it is made (the start's position raised by the standing height, turned to the start's heading),
 // overlaps no element, target or prop at its first pose: its chassis's boxes and its tyres, each as the car builds it (a
-// sphere, or a prism of `tyre_sides` sides) drawn in by `TYRE_TOUCH`, so a tyre standing on the ground is not an overlap. The start's own envelope is checked when the course is
-// built, and the envelope is not the car's volume. The refusal names the start's record and the body. It is made before the
+// sphere, or a prism of `tyre_sides` sides) drawn in on every face by `TYRE_DRAWN_IN`, so that no shape reaches deeper into a
+// tyre than `TYRE_DEPTH`, and a tyre standing on the ground is not an overlap. The start's own envelope is checked when the
+// course is built, and the envelope is not the car's volume. The refusal names the start's record and the body. It is made before the
 // car, so the car's own shapes are never in the way.
 fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, assembly::Assembly* source, rig::Rig* rig, content::Refusal* refusal)
 {
@@ -168,14 +170,14 @@ fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, 
 		foreach (c, &corner : rig.corners)
 		{
 			wheel::Def* def = &corner.wheel;
-			// The tyre as the car builds it, shrunk by the touch: a sphere is a point with a radius, a prism its own corners
-			// drawn in by `PRISM_RETREAT` each way.
+			// The tyre as the car builds it, drawn in by `TYRE_DRAWN_IN`: a sphere is a point with a radius, a prism its own
+			// corners with each face moved in by it.
 			physics::Vec3 hub = solid::vec_to_box3d(home.rotation.rotate_vec3(def.site));
 			physics::Vec3[wheel::MAX_PRISM_POINTS] prism;
-			ShapeProxy tyre = { .points = &hub, .count = 1, .radius = def.tyre.radius - TYRE_TOUCH };
+			ShapeProxy tyre = { .points = &hub, .count = 1, .radius = def.tyre.radius - TYRE_DRAWN_IN };
 			if (def.tyre.sides != 0)
 			{
-				tyre.count = wheel::prism_points(&def.tyre, PRISM_RETREAT, &prism);
+				tyre.count = wheel::prism_points(&def.tyre, TYRE_DRAWN_IN, &prism);
 				tyre.points = &prism;
 				tyre.radius = 0.0f;
 				foreach (&point : prism[:tyre.count])
