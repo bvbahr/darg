@@ -42,7 +42,10 @@ that outlives the step; and a process that unshares its directory from the one i
 `.git` of the tree is the one directory a step may open unnamed: the hook's copy has none. So are the files mise
 loads as its own configuration at the top of the tree (`mise.toml`, `.mise.toml`, `mise.local.toml`,
 `mise.<environment>.local.toml`), which every step that runs `mise` reads: a host's `mise.local.toml` is untracked, so a
-copy of what is staged lacks it, and the `DARG_` values it sets reach the step as environment, which the key covers.
+copy of what is staged lacks it. What the files set (a PATH that picks other tools, `DARG_` values) reaches the step as
+environment, so the hook hashes each that applies in the checkout and passes the names and digests, never the content, in
+DARG_MISE_CONFIG, which is part of every key. The PATH itself is not keyed: it varies with the shell that commits, and
+a change that matters comes through those files.
 
 A step does not inherit DARG_CHECK_SNAPSHOT: a step that ran the driver in another tree would otherwise skip and
 record there.
@@ -74,9 +77,10 @@ FILE_VARIABLES = {"DARG_VEHICLE_SOURCES"}
 # What a step may open without naming it: the repository, which the copy the hook checks does not have and the key skips.
 UNKEYED = {".git"}
 # What mise loads as its own configuration whenever a step runs `mise ...`, at the top of the tree: a host's settings,
-# which a copy of what is staged lacks. The `DARG_` values they set reach a step through the environment, which the key
-# covers, so they are not a step's input; `.mise/` in general is, and `.mise/locks` is named as a global input.
-MISE_CONFIG = re.compile(r"^(?:mise\.toml|\.mise\.toml|mise\.local\.toml|mise\.[^/.]+\.local\.toml)$")
+# which a copy of what is staged lacks. What they set reaches a step through the environment, and the key covers them
+# by name and digest (DARG_MISE_CONFIG, from the hook, which sees the checkout), so they are not a step's input; `.mise/`
+# in general is, and `.mise/locks` is named as a global input.
+MISE_CONFIG = re.compile(r"mise\.toml|\.mise\.toml|mise\.local\.toml|mise\.[^/.]+\.local\.toml")
 # The calls that open or run a file, and the ones that decide which directory a relative path is read from.
 OPENING = {"open", "openat", "openat2", "execve", "execveat"}
 SPAWNING = {"clone", "clone3", "fork", "vfork"}
@@ -324,7 +328,7 @@ def undeclared(paths: set, root: Path, step: dict, config: dict) -> list:
         if not Path(path).is_relative_to(root) or os.path.isdir(path):
             continue
         relative = os.path.relpath(path, root)
-        if relative.split("/")[0] in UNKEYED or MISE_CONFIG.match(relative):
+        if relative.split("/")[0] in UNKEYED or MISE_CONFIG.fullmatch(relative):
             continue
         if any(covers(prefix, relative) for prefix in config["excluded"]) or not any(covers(prefix, relative) for prefix in named):
             unnamed.add(relative)

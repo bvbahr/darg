@@ -415,8 +415,15 @@ def hook():
 
     git("init", "--quiet")
     git("config", "core.hooksPath", str(repo / ".githooks"))
+    (repo / ".git" / "info" / "exclude").write_text("mise.local.toml\nmise.*.local.toml\n")
 
-    def commit(what: str, wanted: set, path: str, content: str):
+    def commit(what: str, wanted: set, path: str, content: str, config=None):
+        """`config`: the mise configuration the checkout has, which git ignores, as {name: content or None to remove}."""
+        for name, text in (config or {}).items():
+            if text is None:
+                (repo / name).unlink()
+            else:
+                (repo / name).write_text(text)
         write(repo, path, content)
         log.write_text("")
         git("add", "--all")
@@ -430,6 +437,14 @@ def hook():
     commit("a staged change to the physics binding", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}, "src/physics/b.c3", "module darg::physics; // changed\n")
     commit("a staged change to content", ALWAYS | PROJECT, "content/x.json", '{"a": 1}\n')
     commit("a staged change to a task", EVERYTHING, "mise-tasks/z", "#!/bin/sh\nexit 0\n")
+    # The checkout's ignored mise configuration is not in the copy, yet sets the environment the steps run in.
+    commit("a staged change to content, the checkout with a new mise.local.toml", EVERYTHING, "content/x.json", '{"a": 2}\n', {"mise.local.toml": "# one\n"})
+    commit("a staged change to content, the checkout with the same mise.local.toml", ALWAYS | PROJECT, "content/x.json", '{"a": 3}\n')
+    commit("a staged change to content, the checkout with another mise.local.toml", EVERYTHING, "content/x.json", '{"a": 4}\n', {"mise.local.toml": "# two\n"})
+    commit("a staged change to content, the checkout with a mise.dev.local.toml too", EVERYTHING, "content/x.json", '{"a": 5}\n', {"mise.dev.local.toml": "# dev\n"})
+    commit("a staged change to content, the checkout without mise.local.toml", EVERYTHING, "content/x.json", '{"a": 6}\n', {"mise.local.toml": None})
+    # With none left the environment is one a pass was recorded for (the first commits'), so only the content's steps run.
+    commit("a staged change to content, the checkout without any", ALWAYS | PROJECT, "content/x.json", '{"a": 7}\n', {"mise.dev.local.toml": None})
 
 
 def flag():
@@ -506,6 +521,8 @@ def reading_of_the_trace():
 
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
+    got = check.undeclared({"/r/mise.local.toml", "/r/.mise.toml", "/r/mise.dev.local.toml", "/r/mise.toml\n", "/r/mise.dev.toml", "/r/sub/mise.local.toml"}, root, {"inputs": ["src"]}, config)
+    say(got == ["mise.dev.toml", "mise.toml\n", "sub/mise.local.toml"], "mise's configuration files at the top of the tree are exempt, and nothing that only resembles them", f"got {got}")
     paths = {"/r/src/x", "/r/mise.toml", "/r/docs/y", "/r/.work/z", "/r/srcx/y", "/r/.git/HEAD", "/r/.mise/locks/l", "/r/.mise/other", "/elsewhere/q"}
     got = check.undeclared(paths, root, {"inputs": ["src"]}, config)
     wanted = [".mise/other", ".work/z", "docs/y", "srcx/y"]
