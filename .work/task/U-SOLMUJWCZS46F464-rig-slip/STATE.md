@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -14,11 +14,11 @@ success_criteria:
 The driven rig's steady slip at coarse steps is attributed, with figures, to the solver or to a resistance
 
 ## Scope
-In: TODO
-Out: TODO
+In: the driven wheel rig of physics/wheel_contact_test.pmr reads the spin motor's torque and the ground's tangent push, and the slip is attributed at three step rates and in variations of the solver and the tyre.
+Out: a change to the world's step, sub-steps or contact tuning (a choice for the vehicle's setup); the vehicle reading speed from the chassis (L-DSLMLRZCCNFZGPGM).
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+The binding already carries `wheel_joint_get_spin_torque` and the manifold's `friction_impulse`; nothing was added to it. A manifold's friction impulse is the last sub-step's (L-AVTHOATPZEICXE2S), so the push is read from the corner's momentum change over the step, which sums the sub-steps (L-F272W4QSGCMJO3ZU).
 
 ### Origin
 Promoted from backlog: B-B66EAIHJPDJRIXTY Read the spin torque and tangent impulse in the driven wheel rig to explain its steady slip
@@ -39,6 +39,9 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Attribution (sphere, driven, means over the 100 m window; the drive cap is 490 N m, a push of 1307 N): the spin motor's mean torque and the ground's mean push along the road are nil at every rate and speed (|torque| <= 0.5 N m, |push| <= 12 N, the capsule's too), so no resistance holds the slip. The spin leads the road by the wheel's radius over the contact's lever below the hub, to 0.005: 60 Hz 30 m/s lever 345.715 mm gives 8.47 % against 8.54 % measured. The lever is the radius less half the hub's sink into the ground (58.569 mm there). Sink and slip at 60/120/240 Hz, four sub-steps: 5 m/s 5.159/1.785/1.225 mm, 0.69/0.25/0.11 %; 15 m/s 23.422/9.391/2.915 mm, 3.23/1.27/0.39 %; 30 m/s 58.569/21.234/6.996 mm, 8.54/2.91/0.94 %. The held rows (wheel free, chassis held) show the same spin lead, so the motor is not the cause. The capsule agrees (30 m/s: 7.34/2.88/0.77 %).
+- Settings at 60 Hz (sphere, slip at 15 and 30 m/s): 8 and 16 sub-steps alone 3.24 and 3.22 %, 6.91 and 6.42 %; 8 sub-steps with the stiffest contact Box3D takes (60 Hz) 2.30 and 4.14 %; 16 with 120 Hz 1.81 and 2.98 %; push-out speed x10 and tyre friction x2 change nothing (3.23 and 8.54 %). At equal solver passes per second (240): 60 Hz x 4 sub-steps 3.23 and 8.54 %, 120 Hz x 2 0.69 and 2.71 %, 240 Hz x 1 0.26 and 0.69 %. So the step rate removes it and no tyre setting does; the shipped contact hertz (30) is already Box3D's cap (0.125 over the sub-step) at 60 Hz x 4.
+- Instrument: the wheel's spin balance (the motor's torque impulse less the ground's torque on the wheel, the push at the lever below the hub plus the load at the lever ahead, equals the spin gained) closes to 0.002 % at one sub-step (240 Hz 15 m/s: 2436.86 given, 2362.09 + 74.80 taken; 60 Hz 2300.06 against 2225.27 + 74.80), not at four or more: the joint's torque read is the last sub-step's, and the balance is off by 4 to 13 % over the gather (60 Hz 5 m/s 879.79 against 782.69 + 24.93). The window's means do not depend on it (they are nil). The cylinder hull alone does not idle: mean motor torque 5 to 308 N m with a nil push, recorded not judged. Tests: test_wheel_contact_driven_slip_rates_{sphere,capsule,cylinder_hull}, test_wheel_contact_driven_slip_settings_sphere; box3d-test 96 passed, test 953 passed, check and fmt clean.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -47,7 +50,15 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: a driven round wheel's steady slip is the contact's geometry, not a force: the motor torque and the ground's push are nil while the spin leads the road by the wheel's radius over the contact's lever (the radius less half the hub's sink), and the sink falls with the step rate (30 m/s: 58.6, 21.2, 7.0 mm at 60, 120, 240 Hz), not with the sub-steps, the push-out speed or the tyre grip (refs: physics/wheel_contact_test.pmr#attribute_settings)
+- [ ] learning: at equal solver passes per second a finer step beats more sub-steps for a rolling wheel: 240 Hz x 1, 120 Hz x 2 and 60 Hz x 4 slip 0.69, 2.71 and 8.54 % at 30 m/s (refs: physics/wheel_contact_test.pmr#matched)
+- [ ] learning: Box3D holds the soft contact's hertz under 0.125 over the sub-step, so the shipped 30 Hz is the cap at 60 Hz x 4 and stiffer contact needs more sub-steps first; the joint's spin torque read closes the wheel's spin balance at one sub-step only (refs: physics/wheel_contact_test.pmr#Setting)
+- [ ] backlog: the cylinder hull's driven rows spend 5 to 308 N m of motor torque with a nil push: a rolling resistance of the facets (or of the hull's load lever), not attributed
+- [ ] backlog: whether the vehicle's wheel (a sphere) at 60 Hz x 4 should run a finer step or read speed from the chassis follows from the slip at its speed (0.7, 3.2, 8.5 % at 5, 15, 30 m/s); a choice for the lead and the owner
+- [ ] process: a heredoc python edit slipped in against the no-code-edit rule once; Edit calls are cheap enough for every change
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 attributed: nil torque and push, slip is the contact lever (sink); the step rate removes it
+- 2026-12-17 phase execute → finalize
