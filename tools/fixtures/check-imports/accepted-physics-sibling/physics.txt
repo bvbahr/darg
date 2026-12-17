@@ -1,0 +1,4 @@
+# A binding of one module, one library and one function, with a test sibling that reads its private names.
+module ../physics/body
+library physics/lib/libbody.a
+extern b3Made

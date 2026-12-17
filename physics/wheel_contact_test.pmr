@@ -168,6 +168,8 @@ struct Corner {
     drive:       Drive,
     lean:        f32,   // the corner's camber about the heading, in radians: the suspension axis and the axle lean with it
     sideways:    Sideways,
+    body_hertz:  f32,   // the ride the spring was derived for
+    sag:         f32,   // how far the wheel sits above the spring's free position under the chassis's weight at that ride
 }
 
 // What a driven corner's steps of the measured window add up to, for the balance that attributes its slip: sums in a
@@ -242,8 +244,8 @@ fn joint_scale() -> f32 {
 }
 
 // How far the wheel sits above the spring's free position under the chassis's weight.
-fn static_sag() -> f32 {
-    let omega = TAU * BODY_HERTZ
+fn static_sag(body_hertz: f32) -> f32 {
+    let omega = TAU * body_hertz
     return -GRAVITY / (omega * omega)
 }
 
@@ -352,16 +354,21 @@ enum Sideways { Locked, Free }
 
 // What the ground and the corner are like beyond the flat road and the upright wheel: `lean` leans the whole corner about the
 // heading (the chassis frame of the joint is turned, and with it the suspension axis); `kerb` is the height of a step across
-// the road at `kerb_z`, none when it is 0.
+// the road at `kerb_z`, none when it is 0; `body_hertz` is the ride the joint's spring is derived for.
 struct Layout {
-    lean:     f32,
-    kerb:     f32,
-    kerb_z:   f32,
-    sideways: Sideways,
+    lean:       f32,
+    kerb:       f32,
+    kerb_z:     f32,
+    sideways:   Sideways,
+    body_hertz: f32,
 }
 
 fn Layout.flat() -> Layout {
-    return Layout(lean = 0.0, kerb = 0.0, kerb_z = 0.0, sideways = Sideways.Locked)
+    return Layout(lean = 0.0, kerb = 0.0, kerb_z = 0.0, sideways = Sideways.Locked, body_hertz = BODY_HERTZ)
+}
+
+fn with_body_hertz(self: Layout, body_hertz: f32) -> Layout {
+    return Layout(lean = self.lean, kerb = self.kerb, kerb_z = self.kerb_z, sideways = self.sideways, body_hertz = body_hertz)
 }
 
 // The world at `setting` and the ground in it: a long, wide box with its top at y 0, and the layout's kerb.
@@ -397,7 +404,8 @@ fn Layout.flat() -> Layout {
     // height the shape rests at.
     let turn   = lean_turn(lean)
     let hub    = vecmath::Vec3(0.0, rest_height(shape, lean), START_Z)
-    let anchor = hub - (suspension_axis(lean) * static_sag())
+    let sag    = static_sag(layout.body_hertz)
+    let anchor = hub - (suspension_axis(lean) * sag)
     let mut chassis_def = #unsafe default_body_def()
     set chassis_def.body_type    = BODY_DYNAMIC
     set chassis_def.position     = anchor + vecmath::Vec3(0.0, CHASSIS_ABOVE_ANCHOR, 0.0)
@@ -413,7 +421,6 @@ fn Layout.flat() -> Layout {
     let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
     let wheel_shape                   = #alloc attach(wheel, shape, setting.friction)
 
-    let sag = static_sag()
     let mut joint_def = #unsafe default_wheel_joint_def()
     set joint_def.base.body_id_a     = chassis
     set joint_def.base.body_id_b     = wheel
@@ -421,7 +428,7 @@ fn Layout.flat() -> Layout {
     // Frame B in the world is the wheel's turn times its own: the same axes as frame A's.
     set joint_def.base.local_frame_b       = Transform(p = vecmath::ZERO3, q = vecmath::conjugate(axle_to_x()) * axes_to_world())
     set joint_def.enable_suspension_spring = true
-    set joint_def.suspension_hertz         = BODY_HERTZ * joint_scale()
+    set joint_def.suspension_hertz         = layout.body_hertz * joint_scale()
     set joint_def.suspension_damping_ratio = BODY_DAMPING * joint_scale()
     set joint_def.enable_suspension_limit  = true
     set joint_def.lower_suspension_limit   = sag - TRAVEL
@@ -430,7 +437,7 @@ fn Layout.flat() -> Layout {
     if drive == Drive.Driven {
         straighten(joint)
     }
-    return Corner(world = world, chassis = chassis, wheel = wheel, wheel_shape = wheel_shape, joint = joint, rate = setting.rate, sub_steps = setting.sub_steps, drive = drive, lean = lean, sideways = layout.sideways)
+    return Corner(world = world, chassis = chassis, wheel = wheel, wheel_shape = wheel_shape, joint = joint, rate = setting.rate, sub_steps = setting.sub_steps, drive = drive, lean = lean, sideways = layout.sideways, body_hertz = layout.body_hertz, sag = sag)
 }
 
 // Steering on and held at zero, so the spin motor is warm-started once.
@@ -569,7 +576,7 @@ fn travel(corner: Corner) -> f32 {
         #alloc step(corner)
     }
     assert(wheel_impulse(corner) > 0.0, "the wheel stands on nothing after the settle")
-    let sag  = static_sag()
+    let sag  = corner.sag
     let drop = travel(corner)
     if corner.lean == 0.0 {
         assert(abs(drop - sag) <= (0.2 * sag), "the wheel rests ${drop} m above its anchor, the spring's sag is ${sag} m")
@@ -642,7 +649,7 @@ fn travel(corner: Corner) -> f32 {
         assert(is_finite3(chassis) and is_finite3(hub), "the roll left finite numbers after ${taken} steps")
         assert(math32::is_finite(spinning) and math32::is_finite(impulse), "the wheel's spin ${spinning} or contact impulse ${impulse} is not finite after ${taken} steps")
         // The joint holds the wheel under the chassis point every step, the run-up included: a wheel left behind is a rig that came apart, however finite.
-        assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
+        assert(abs(travel(corner) - corner.sag) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${corner.sag - TRAVEL} and ${corner.sag + TRAVEL}")
         assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${taken} steps")
         if start == math32::INF and (spinning >= (SPEED_REACHED * speed / WHEEL_RADIUS)) {
             set start = chassis.z + (RUN_UP_SECONDS * speed)
@@ -1217,7 +1224,7 @@ fn kerb_face(scene: Scene) -> f32 {
 // One run of a scene: the corner settles, is launched at the scene's speed with its steering at the target, rolls the run-up
 // of RUN_UP_SECONDS (a kerb is met KERB_APPROACH after it), and the window after it is measured.
 #alloc fn run_scene(shape: WheelShape, scene: Scene) -> Probe {
-    let layout = Layout(lean = scene.lean, kerb = scene.kerb, kerb_z = kerb_face(scene), sideways = Sideways.Free)
+    let layout = Layout(lean = scene.lean, kerb = scene.kerb, kerb_z = kerb_face(scene), sideways = Sideways.Free, body_hertz = BODY_HERTZ)
     let corner = #alloc Corner.build(shape, Setting.baseline(SCENE_RATE), Drive.Held, layout)
     front_steering(corner.joint)
     #alloc settle_and_launch(corner, scene.speed)
@@ -1231,7 +1238,7 @@ fn kerb_face(scene: Scene) -> f32 {
         let hub     = #unsafe body_get_position(corner.wheel)
         let chassis = chassis_position(corner)
         assert(is_finite3(chassis) and is_finite3(hub), "the scene left finite numbers after ${index} steps")
-        assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${index} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
+        assert(abs(travel(corner) - corner.sag) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${index} steps, its stops are ${corner.sag - TRAVEL} and ${corner.sag + TRAVEL}")
         assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${index} steps")
         if index < int(RUN_UP_SECONDS * f32(SCENE_RATE)) {
             continue
@@ -1698,6 +1705,652 @@ fn last_impulse_settings() -> [3]Setting {
                 assert(abs(a.impulse - b.impulse) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the impulse moved from ${a.impulse} to ${b.impulse} N s")
                 assert(abs(solve_pass(plain, index) - solve_pass(nudged, index)) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the solve pass moved from ${solve_pass(plain, index)} to ${solve_pass(nudged, index)} N s")
                 assert(abs(a.solver - b.solver) <= SEPARATION_RESOLUTION, "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the separation moved from ${a.solver} to ${b.solver} m")
+            }
+        }
+    }
+}
+
+// ---- what applies a rolling wheel's spring force (task U-E5YPXF3X2G45HWXQ, from B-DWPES4RXZPP3XLWA) ------------------------
+
+// The estimate k x + c rate of a wheel's suspension reads over the force the spring applies when the wheel rolls
+// (L-RMADK4UZQE2FMWVR), and the held corner shows it too, in the same sizes: the chassis point's vertical momentum gives the
+// impulse the spring applied, as gravity and the joint are all that act on it up and down, and the travel gives the estimate.
+// The cause is read from Box3D's sources (physics/box3d/src), where each sub-step runs, in this order, on the wheel joint's
+// spring (b3SolveWheelJoint, wheel_joint.c) and the wheel's contact:
+//
+//   warm start   the joint applies its accumulated impulse I and the contact its own, as velocities
+//   solve        the spring: I += -massScale m (cdot + biasRate x) - impulseScale I, with cdot the relative speed along the
+//                suspension and x the travel, both as they stand; then the contact
+//   integrate    positions move by the velocities as they stand
+//   relax        the spring again, by the same law, on the same x and cdot but as the integration left them; then the contact
+//
+// The contact is solved after the joint in both passes (a wheel on static ground has its contact in the last colour, so the
+// last constraint of a pass). With the soft constraint's scales from its hertz, damping ratio and the sub-step's length h
+// (b3MakeSoft, solver.h), the share of the impulse a pass keeps is s = 1 - impulseScale = massScale. The spring's
+// accumulated impulse after a sub-step, which is also what it applied over it, is then
+//
+//   I_end = s^2 I_prev - s^2 m (cdot_solve + b x_start) - s m (cdot_relax + b x_end)
+//
+// The relax pass sees the speed the positions moved at, so its cdot is the travel's rate, (x_end - x_start) / h, which is what
+// the estimate's damper reads. The solve pass sees the speed the previous sub-step's relax left on the wheel, its contact pass
+// included, with the warm start applied: it is not the travel's rate where a contact pass changes the wheel's speed in a
+// relax. A wheel that rolls does that (L-AVTHOATPZEICXE2S: the relax takes the contact's impulse down to the separation's
+// worth, which the turn has lifted past the wheel's true one); a wheel whose spin is held at zero does not turn, and its
+// relax leaves the speed alone. Over a window the spring's mean impulse is then the law's on the travel and its rate less
+// s^2 m (mean cdot_solve - mean cdot_relax) / (1 - s^2) over h: the second application in relax is not it.
+//
+// The tests read it: `test_wheel_contact_spring_force_law` sub-step by sub-step with the world stepped by its first k
+// sub-steps (L-XA6NABPWJOD6DP7I), and `test_wheel_contact_spring_force_sweep` over whole windows of one-sub-step steps, where
+// each step's speeds can be read. Both of them print the figures they judge.
+
+// Whether the wheel is let turn (its joint's spin free), or its spin held at zero by the joint's motor: a wheel that slides.
+enum Spin { Rolling, Locked }
+
+struct Rig {
+    setting:    Setting,
+    speed:      f32,
+    body_hertz: f32,
+    spin:       Spin,
+}
+
+// Box3D's b3MakeSoft (solver.h): the soft constraint's scales from the spring's hertz and damping ratio and the sub-step's
+// length.
+struct Soft {
+    bias:    f32,   // biasRate
+    mass:    f32,   // massScale
+    impulse: f32,   // impulseScale
+}
+
+fn Soft.of(hertz: f32, zeta: f32, h: f32) -> Soft {
+    let omega = TAU * hertz
+    let a1    = (2.0 * zeta) + (h * omega)
+    let a2    = h * omega * a1
+    let a3    = 1.0 / (1.0 + a2)
+    return Soft(bias = omega / a1, mass = a2 * a3, impulse = a3)
+}
+
+// The corner's spring as the estimate has it (`stiffness`, `damping`) and as the joint's soft constraint applies it at a
+// sub-step `h` long.
+struct Law {
+    stiffness: f32,
+    damping:   f32,
+    soft:      Soft,
+    mass:      f32,   // the joint's reduced mass
+    h:         f32,
+}
+
+fn Law.of(body_hertz: f32, h: f32) -> Law {
+    let scale = joint_scale()
+    let omega = TAU * body_hertz * scale
+    let mass  = reduced_mass()
+    return Law(stiffness = mass * omega * omega, damping = 2.0 * BODY_DAMPING * scale * mass * omega, soft = Soft.of(body_hertz * scale, BODY_DAMPING * scale, h), mass = mass, h = h)
+}
+
+// What one pass of the spring (b3SolveWheelJoint) leaves of its accumulated impulse, along the suspension on the wheel: the
+// share it keeps less the constraint's response to the speed and the travel it is given.
+fn pass(self: Law, accumulated: f32, travel: f32, velocity: f32) -> f32 {
+    return ((1.0 - self.soft.impulse) * accumulated) - (self.soft.mass * self.mass * (velocity + (self.soft.bias * travel)))
+}
+
+struct Pose {
+    travel:     f32,
+    chassis_vy: f32,
+    wheel_vy:   f32,
+    height:     f32,   // the magnitudes of the two bodies' heights, which the travel is the difference of: what its rounding is of
+    turn:       f32,   // the wheel's spin at the step's end, after its relax: its angular speed (the flat corner's axis is x) times its radius, over the road speed. It is not the orientation's change, which the positions' integration makes before the relax (solver.c): a rig that holds the spin at zero and one that turns are told apart by it, and no more
+}
+
+fn pose_of(corner: Corner, speed: f32) -> Pose {
+    let chassis = #unsafe body_get_position(corner.chassis)
+    let hub     = #unsafe body_get_position(corner.wheel)
+    let spin    = (#unsafe body_get_angular_velocity(corner.wheel)).x
+    return Pose(travel = travel(corner), chassis_vy = (#unsafe body_get_linear_velocity(corner.chassis)).y, wheel_vy = (#unsafe body_get_linear_velocity(corner.wheel)).y, height = abs(chassis.y) + abs(hub.y), turn = abs(spin) * WHEEL_RADIUS / speed)
+}
+
+#alloc fn rolled(rig: Rig) -> Corner {
+    let corner = #alloc Corner.build(WheelShape.Sphere, rig.setting, Drive.Held, Layout.flat().with_body_hertz(rig.body_hertz))
+    #alloc settle_and_launch(corner, rig.speed)
+    if rig.spin == Spin.Locked {
+        #alloc #unsafe wheel_joint_set_max_spin_torque(corner.joint, 1.0e7)
+        #alloc #unsafe wheel_joint_set_spin_motor_speed(corner.joint, 0.0)
+        #alloc #unsafe wheel_joint_enable_spin_motor(corner.joint, true)
+        #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::ZERO3)
+    }
+    for _ in 0..(2 * rig.setting.rate) {
+        #alloc hold_speed(corner, rig.speed)
+        #alloc step(corner)
+    }
+    return corner
+}
+
+// The impulse the spring applied to the wheel along the suspension over `length` seconds, from the chassis point's vertical
+// momentum: only gravity and the joint act on it up and down.
+fn spring_impulse(before: Pose, after: Pose, length: f32) -> f32 {
+    return (CHASSIS_MASS * GRAVITY * length) - (CHASSIS_MASS * (after.chassis_vy - before.chassis_vy))
+}
+
+// What the corner is, at the end of a sub-step, to the next one: its pose, the contact's normal impulse (which the next
+// sub-step warm starts with) and the spring's accumulated impulse.
+struct State {
+    pose:   Pose,
+    lambda: f32,
+    spring: f32,
+    reach:  f32,   // the magnitudes `spring` is made of, which its rounding is of
+}
+
+// The state a sub-step of `length` seconds ended in, with the spring's impulse that the chassis' momentum gives over it.
+fn State.after(before: Pose, pose: Pose, lambda: f32, length: f32) -> State {
+    let reach = CHASSIS_MASS * (abs(before.chassis_vy) + abs(pose.chassis_vy) + (abs(GRAVITY) * length))
+    return State(pose = pose, lambda = lambda, spring = spring_impulse(before, pose, length), reach = reach)
+}
+
+fn normal_impulse_of(body: BodyId) -> f32 {
+    let touching = contacts_of(body)
+    let mut total: f32 = 0.0
+    for i in 0..touching.count {
+        for index in 0..int(touching.data[i].manifold_count) {
+            let manifold = #unsafe manifold_at(touching.data[i], index)
+            for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
+                set total = total + manifold.points[slot].normal_impulse
+            }
+        }
+    }
+    return total
+}
+
+// The corner `steps_before` steps on from the rig's run-up, after the next step's first `sub_steps` sub-steps (none: as the step
+// begins). The spring's impulse is not known to a read of one moment, and is left at zero.
+#alloc fn state_of(rig: Rig, steps_before: int, sub_steps: i32) -> State {
+    let corner = #alloc rolled(rig)
+    for _ in 0..steps_before {
+        #alloc hold_speed(corner, rig.speed)
+        #alloc step(corner)
+    }
+    #alloc hold_speed(corner, rig.speed)
+    if sub_steps > 0 {
+        #alloc step_first(corner.world, rig.setting, sub_steps, 1.0)
+    }
+    let state = State(pose = pose_of(corner, rig.speed), lambda = normal_impulse_of(corner.wheel), spring = 0.0, reach = 0.0)
+    #unsafe destroy_world(corner.world)
+    return state
+}
+
+// What the two passes of a sub-step do, from the state it began in and the travel it ended at.
+struct Passes {
+    solve_velocity: f32,   // the speed the solve pass sees: the previous sub-step's end with the warm start applied
+    relax_velocity: f32,   // the speed the relax pass sees: the one the positions moved at
+    solve:          f32,   // the accumulated impulse after the solve pass
+    end:            f32,   // and after the relax pass, which is what the sub-step applied
+    reach:          f32,   // the sum of the magnitudes of the terms added, for the rounding: impulses + speeds + relaxes + heights
+    impulses:       f32,   // the magnitudes of the impulses the two passes keep and give
+    speeds:         f32,   // the passes' response (massScale m) times the magnitudes the solve speed is made of
+    relaxes:        f32,   // and times the magnitudes Box3D's relax cdot is made of (the speeds after the solve passes)
+    heights:        f32,   // and times the magnitudes the travel's rate and the bias are made of (the heights)
+}
+
+fn passes_of(self: Law, before: State, later: State) -> Passes {
+    let after    = later.pose
+    let relative = before.pose.wheel_vy - before.pose.chassis_vy
+    // The warm start applies the joint's accumulated impulse (the wheel up it, the chassis down) and the contact's (the wheel up).
+    let solve_velocity = relative + (before.spring / self.mass) + (before.lambda / WHEEL_MASS)
+    let relax_velocity = (after.travel - before.pose.travel) / self.h
+    let solve          = self.pass(before.spring, before.pose.travel, solve_velocity)
+    let end            = self.pass(solve, after.travel, relax_velocity)
+    let response       = self.soft.mass * self.mass
+    // The magnitudes the speeds are made of, not their cancelled values: the bias is read at the heights the travel is a
+    // difference of, and the passes' sums are of the impulses and of the response to the speeds and the bias.
+    let impulses = abs(before.spring) + abs(solve) + abs(end)
+    let speeds   = response * self.solve_reach(before)
+    let relaxes  = response * self.relax_cdot_reach(before.pose, after)
+    let heights  = response * (self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height)))
+    return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = impulses + speeds + relaxes + heights, impulses = impulses, speeds = speeds, relaxes = relaxes, heights = heights)
+}
+
+// The magnitudes Box3D's relax cdot is made of: the bodies' speeds after the solve passes, which the positions integrate with
+// (solver.c, before the relax). They are the bodies' displacements over h, so the magnitudes of the heights over h bound them;
+// no bound on the contact's impulse between the endpoints is needed (the contact clamps the accumulated impulse, which the
+// biased solve may push beyond what the unbiased relax leaves). The displacement as the states show it is the position's
+// difference, so the rounding of the integration and the positions (`N_HEIGHTS` operations at the heights) is added to the size.
+// The bound is CONDITIONAL: the poses it reads come from separately finalised prefix runs, which are not exact replays of the
+// continuous run. `test_wheel_contact_spring_force_prefix` checks only that the whole-step prefix's travel and two vertical
+// speeds equal the continuous run's exactly (a consistency check of the harness: both share the finalisation, so it cannot show a continuous-collision
+// correction, and a shorter prefix cannot be compared). The bound ASSUMES, unproven, that a shorter prefix's poses are the
+// continuous run's sub-steps' and that no continuous-collision correction acts on these rigs; the factor covers arithmetic only.
+fn relax_cdot_reach(self: Law, before: Pose, after: Pose) -> f32 {
+    return self.relax_reach(before, after) * (1.0 + (N_HEIGHTS * 0.5 * math32::EPSILON_F32))
+}
+
+// The magnitudes the solve pass's speed is made of: the two bodies' speeds the sub-step began with, the warm starts' (the
+// spring's, the contact's), and what gravity integrates in before the warm start.
+fn solve_reach(self: Law, before: State) -> f32 {
+    return abs(before.pose.wheel_vy) + abs(before.pose.chassis_vy) + (abs(before.spring) / self.mass) + (abs(before.lambda) / WHEEL_MASS) + (2.0 * abs(GRAVITY) * self.h)
+}
+
+// The magnitudes the relax pass's speed is made of: it is the travel's rate, a difference of two travels, each a difference of
+// two heights.
+fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
+    return (before.height + after.height) / self.h
+}
+
+// How far a figure may lie from its exact value. One f32 operation is off by at most half an epsilon (u) of its result; a result
+// is no larger than the sum of the magnitudes of what it is made of, and a cancellation leaves the error at the magnitudes'
+// size, not the difference's. So an operation on magnitudes `m` is off by at most u m, and its effect on the impulse is u m
+// carried through whatever the impulse takes it by. The operations are weighted by the magnitude each acts on, in six scales
+// in impulse units, and counted in the unit's STATE.md from the law and from wheel_joint.c's b3SolveWheelJoint, solver.c's
+// velocity and position integration, each a scalar operation on the vertical component (the joint's frames are exact on the
+// axis, the anchor on the wheel is its centre and the chassis does not turn: the angular terms are zero):
+//
+//   impulses    the accumulated impulses (A): the law's two passes keep, product and difference 3 each, 6; Box3D's two passes
+//               scale by impulseScale, subtract and accumulate 3 each, 6                                          12
+//   response    massScale m times the speed and bias (R = S + X + H, X the relaxes below): the law's passes 3 each (massScale m, the sum, the
+//               product), 6; Box3D's 3 each, 6                                                                    12
+//   speeds      what the solve speed is made of (S): the law's solve speed 5 (relative speed, the spring's warm start by its
+//               mass and the contact's by the wheel's); Box3D's route to that speed 14 (gravity into both bodies 3 each, the
+//               joint's warm start 5, the contact's 3); the cdot of its solve pass 8                                  27
+//   relaxes     what Box3D's relax cdot is made of (the speeds after the solve passes, `relax_cdot_reach`): its 8      8
+//   heights     what the travel and the bias are made of (H, the bodies' heights): the law's relax speed 8 (two travels of 3
+//               operations, their difference, its division by h) and its bias products 2; Box3D's displacement accumulated
+//               (solver.c:220, two bodies, a product and a sum each, 4), added to the centres (solver.c:716, 2), the joint's
+//               deltaCenter (wheel_joint.c:448, 1), its bias 2 and its translation 9 a pass (the four sums of d and the dot,
+//               wheel_joint.c:640-649), 18                                                                          37
+//   momentum    the chassis' vertical speed as the reading takes it, with the impulses: the updates 3 each for gravity, warm
+//               start and each pass, 12, and the reading 5 (the speeds' difference, its product with the mass, gravity's
+//               two, the difference)                                                                              17
+//
+// Gravity and the warm starts appear in two paths, as they should: in the speeds, where they decide the speed the solve pass
+// reads (a rounding there changes the impulse the pass gives), and in the momentum, where they are the chassis' own speed
+// change the reading takes (a rounding there is a spurious impulse in the measurement). 113 in all, against the 88 that had
+// every operation weigh the whole sub-step's magnitude: the weights make the allowance tighter than that even with more
+// operations counted.
+let N_IMPULSES: f32       = 12.0
+let N_RESPONSE: f32       = 12.0
+let N_SPEEDS: f32         = 27.0
+let N_RELAXES: f32        = 8.0
+let N_HEIGHTS: f32        = 37.0
+let N_MOMENTUM: f32       = 17.0
+let SPEED_OPERATIONS: f32 = 27.0   // the law's solve speed, relax speed and Box3D's solve speed read: what two speeds differ by
+
+fn rounding_of(operations: f32, terms: f32) -> f32 {
+    return operations * 0.5 * math32::EPSILON_F32 * terms
+}
+
+// The window's own arithmetic, on `terms` its magnitudes: the estimate's read 8 a step, the four passes of its two chains 28,
+// and the closed forms' 12.
+let WINDOW_OPERATIONS: f32 = 48.0
+
+// What a sub-step's law may differ from the measured impulse by, from the operations above weighted by their magnitudes. The
+// previous sub-step's impulse, which the warm start reads, carries its own reading error, in the momentum scale; the pass's
+// gain on the spring's is s^2 - s^2 = 0 (the spring's term in the solve speed is I / m, and the pass takes s^2 m of it), on the
+// contact's below one, so twice its momentum scale is added.
+fn sub_step_allowance(self: Law, before: State, after: State) -> f32 {
+    let found    = self.passes_of(before, after)
+    let response = found.speeds + found.relaxes + found.heights
+    let momentum = after.reach + found.impulses
+    let previous = before.reach + abs(before.spring)
+    return rounding_of(N_IMPULSES, found.impulses) + rounding_of(N_RESPONSE, response) + rounding_of(N_SPEEDS, found.speeds) + rounding_of(N_RELAXES, found.relaxes) + rounding_of(N_HEIGHTS, found.heights) + rounding_of(N_MOMENTUM, momentum + (2.0 * previous))
+}
+
+// What two speeds of a sub-step may differ by when they are the same speed, to the rounding of what they are made of: the
+// solve pass's and the relax pass's.
+fn velocity_rounding(self: Law, before: State, after: Pose) -> f32 {
+    return rounding_of(SPEED_OPERATIONS, self.solve_reach(before) + self.relax_reach(before.pose, after))
+}
+
+// What a step of the replay learns of sub-step `index` (from 1): the figures a table row and the checks take.
+struct Row {
+    measured:  f32,   // the sub-step's accumulated spring impulse as the chassis' momentum has it
+    passes:    Passes,
+    mismatch:  f32,   // the solve pass's speed less the relax pass's
+    contact:   f32,   // what the relax's contact pass changed in the wheel's speed relative to the chassis, from the speeds the sub-step ended with
+    travel:    f32,
+    lambda:    f32,
+    residual:  f32,   // the law's impulse less the measured
+    allowance: f32,   // what rounding allows the residual
+    quiet:     f32,   // what rounding allows the mismatch, were the two speeds alike
+}
+
+// A step's start and each of its sub-steps' ends.
+let MAX_STATES: int = 9
+
+struct Replay {
+    rows:  [MAX_SUB_STEPS]Row,
+    count: int,
+}
+
+// A step of the rig, sub-step by sub-step: the world stepped by its first `k` sub-steps for each k (L-XA6NABPWJOD6DP7I), and the
+// step before it for the spring's impulse the step began with.
+#alloc fn replay(rig: Rig, steps_before: int) -> Replay {
+    let count    = int(rig.setting.sub_steps)
+    let h        = sub_step_length(rig.setting)
+    let law      = Law.of(rig.body_hertz, h)
+    let previous = #alloc state_of(rig, steps_before - 1, i32(count - 1))
+    let start    = #alloc state_of(rig, steps_before, 0)
+    let mut states = [MAX_STATES]State(fill = start)
+    set states[0] = State.after(previous.pose, start.pose, start.lambda, h)
+    for index in 1..(count + 1) {
+        let state         = #alloc state_of(rig, steps_before, i32(index))
+        set states[index] = State.after(states[index - 1].pose, state.pose, state.lambda, h)
+    }
+    let blank = Row(measured = 0.0, passes = Passes(solve_velocity = 0.0, relax_velocity = 0.0, solve = 0.0, end = 0.0, reach = 0.0, impulses = 0.0, speeds = 0.0, relaxes = 0.0, heights = 0.0), mismatch = 0.0, contact = 0.0, travel = 0.0, lambda = 0.0, residual = 0.0, allowance = 0.0, quiet = 0.0)
+    let mut rows = [MAX_SUB_STEPS]Row(fill = blank)
+    for index in 0..count {
+        let before = states[index]
+        let after  = states[index + 1]
+        let found  = law.passes_of(before, after)
+        // The relax pass left the wheel at the speed the positions moved at, less what the spring's second pass gave it, plus
+        // what its contact pass did: the last is what is left of the speeds the sub-step ended with.
+        let ended       = after.pose.wheel_vy - after.pose.chassis_vy
+        let contact     = ended - found.relax_velocity - ((after.spring - found.solve) / law.mass)
+        set rows[index] = Row(measured = after.spring, passes = found, mismatch = found.solve_velocity - found.relax_velocity, contact = contact, travel = after.pose.travel, lambda = after.lambda, residual = found.end - after.spring, allowance = law.sub_step_allowance(before, after), quiet = law.velocity_rounding(before, after.pose))
+    }
+    return Replay(rows = rows, count = count)
+}
+
+fn print_replay_header() {
+    println("| m/s | rate | sub-steps | spin | j | travel mm | I measured N s | law less measured N s | solve cdot m/s | relax cdot m/s | contact relax m/s | contact N s |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|")
+}
+
+fn print_replay(rig: Rig, replay: Replay) {
+    for index in 0..replay.count {
+        let row = replay.rows[index]
+        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${name_of(rig)} | ${index + 1} | ${millimetres(row.travel)} | ${Fixed.from(f64(row.measured), 4)} | ${Fixed.from(f64(row.residual), 6)} | ${Fixed.from(f64(row.passes.solve_velocity), 4)} | ${Fixed.from(f64(row.passes.relax_velocity), 4)} | ${Fixed.from(f64(row.contact), 4)} | ${Fixed.from(f64(row.lambda), 3)} |")
+    }
+}
+
+fn law_settings() -> [3]Setting {
+    return [Setting.baseline(60), Setting.baseline(240).with_sub_steps(1), Setting.baseline(240).with_sub_steps(SHIPPED_SUB_STEPS)]
+}
+
+// The steps the replay reads, after the rig's run-up: three settled, steady steps that are not a multiple of one another or of
+// any step setting's sub-steps, so they fall at different phases of the wheel's turn (at 15 m/s the wheel turns 40 rad/s, 0.67
+// rad a 60 Hz step) and of the body's bounce. The law holds at each; the evidence is for these three steps of a steady roll,
+// not for every step of it (the window tests cover whole windows, for one sub-step a step).
+let READ_STEPS: [3]int = [11, 17, 29]
+
+// Each sub-step's accumulated spring impulse is what the law above gives from the sub-step's start and the travel it ends at,
+// to the rounding of the figures, for the wheel that rolls, the one that does not turn, and both without the road's friction.
+// A wheel that does not turn leaves the two passes the same speed, and its relax's contact pass no change in the wheel's
+// speed; a wheel that rolls has the solve pass see a speed the positions did not move at, and its relax's contact pass change
+// the wheel's speed.
+#alloc fn test_wheel_contact_spring_force_law() {
+    print_replay_header()
+    for setting in law_settings() {
+        for rig in controls(setting, LIFTING_SPEED, BODY_HERTZ) {
+            for steps in READ_STEPS {
+                let found = #alloc replay(rig, steps)
+                print_replay(rig, found)
+                let mut apart   = false
+                let mut changed = false
+                for index in 0..found.count {
+                    let row = found.rows[index]
+                    assert(abs(row.residual) <= row.allowance, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}, sub-step ${index + 1}: the law's spring impulse is ${row.passes.end} N s, the chassis' momentum says ${row.measured} N s, rounding allows ${row.allowance}")
+                    if rig.spin == Spin.Locked {
+                        assert(abs(row.mismatch) <= row.quiet, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}, sub-step ${index + 1}: the solve pass sees ${row.passes.solve_velocity} m/s, the relax pass ${row.passes.relax_velocity} m/s")
+                        assert(abs(row.contact) <= row.quiet, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}, sub-step ${index + 1}: the relax's contact pass changed the wheel's speed by ${row.contact} m/s")
+                    } else {
+                        set apart   = apart or (abs(row.mismatch) > row.quiet)
+                        set changed = changed or (abs(row.contact) > row.quiet)
+                    }
+                }
+                if rig.spin == Spin.Rolling {
+                    assert(apart, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: no sub-step's solve pass saw a speed other than the relax pass's, beyond rounding")
+                    assert(changed, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: no sub-step's relax contact pass changed the wheel's speed, beyond rounding")
+                }
+            }
+        }
+    }
+}
+
+// The height bound of the relax speed (`relax_cdot_reach`) reads the heights of adjacent poses from separately finalised prefix
+// runs, which are not exact replays: the finalisation (continuous collision, restitution, the angular cap) runs for the
+// prefix's own shorter step. This is a deterministic consistency check of the replay harness, not a measure of that divergence:
+// a prefix of every sub-step is the whole step (count / (rate count) and 1 / rate are the same step time, and `hold_speed`
+// keeps the vertical velocity), so its travel and its wheel's and chassis' vertical speeds must EQUAL the continuous run's,
+// exactly (height and turn are not compared). Both go through the same finalisation, so
+// a continuous-collision correction would not show here, and a shorter prefix cannot be compared at all. The height bound
+// therefore ASSUMES, unproven, that a shorter prefix's poses are as the continuous run's sub-steps would be and that no
+// continuous-collision correction acts on these rigs; the 37u factor covers arithmetic rounding only.
+#alloc fn test_wheel_contact_spring_force_prefix() {
+    for setting in law_settings() {
+        for rig in controls(setting, LIFTING_SPEED, BODY_HERTZ) {
+            let count = rig.setting.sub_steps
+            for steps in READ_STEPS {
+                let prefix     = #alloc state_of(rig, steps, count)
+                let continuous = #alloc state_of(rig, steps + 1, 0)
+                assert(prefix.pose.travel == continuous.pose.travel, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's travel is ${prefix.pose.travel}, the continuous run's ${continuous.pose.travel}")
+                assert(prefix.pose.wheel_vy == continuous.pose.wheel_vy, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's wheel speed is ${prefix.pose.wheel_vy}, the continuous run's ${continuous.pose.wheel_vy}")
+                assert(prefix.pose.chassis_vy == continuous.pose.chassis_vy, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}, step ${steps}: the whole-step prefix's chassis speed is ${prefix.pose.chassis_vy}, the continuous run's ${continuous.pose.chassis_vy}")
+            }
+        }
+    }
+}
+
+// The four rigs a claim about the turn is read from: the wheel that rolls and the one whose spin is held, each with the road's
+// friction and without. The held wheel does not turn, with friction it slides; the frictionless one turns at the spin it was
+// launched with and nothing takes it from it.
+fn controls(setting: Setting, speed: f32, body_hertz: f32) -> [4]Rig {
+    let slick = setting.with_friction(0.0)
+    return [
+        Rig(setting = setting, speed = speed, body_hertz = body_hertz, spin = Spin.Rolling),
+        Rig(setting = setting, speed = speed, body_hertz = body_hertz, spin = Spin.Locked),
+        Rig(setting = slick,   speed = speed, body_hertz = body_hertz, spin = Spin.Rolling),
+        Rig(setting = slick,   speed = speed, body_hertz = body_hertz, spin = Spin.Locked),
+    ]
+}
+
+fn name_of(rig: Rig) -> Str {
+    return if rig.setting.friction > 0.0 {
+        if rig.spin == Spin.Rolling then "rolls" else "locked"
+    } else {
+        if rig.spin == Spin.Rolling then "rolls frictionless" else "locked frictionless"
+    }
+}
+
+// ---- the window ------------------------------------------------------------------------------------------------------------
+
+// The spring's impulse over a window of whole steps against the estimate's, for a rig whose steps have one sub-step each (in
+// which a step's two speeds can be read from the step's ends), the law's own recurrence run offline on the measured states
+// (`original`: each sub-step's solve speed as it was, its accumulated impulse carried by the recurrence), and its twin that
+// keeps the second application and takes the mismatch out (`matched`: the solve pass given the relax pass's speed).
+struct Window {
+    applied:     f32,   // what the chassis' momentum says the spring applied, up on the chassis
+    estimate:    f32,   // k x + c rate over each step, summed
+    original:    f32,   // the law's on the measured states, summed: it must be `applied`
+    matched:     f32,   // the law's with the solve pass seeing the relax pass's speed (no more than for one sub-step a step)
+    mean_travel: f32,
+    mean_turn:   f32,   // the wheel's spin at the steps' ends (after the relax), as its surface speed over the road's, over the window
+    mismatch:    f32,   // the sum of the solve pass's speed less the relax pass's
+    change:      f32,   // the travel's change over the window
+    carried:     f32,   // `matched`'s accumulated impulse at the window's end less at its start
+    separation:  f32,   // `original`'s accumulated impulse at the window's end less `matched`'s
+    terms:       f32,   // the magnitudes of what the window's own sums and chains added, for rounding
+    allowances:  f32,   // the sub-steps' allowances, summed
+}
+
+// The window of `steps` steps after the run-up. The counterfactuals are for one sub-step a step only.
+#alloc fn window(rig: Rig, steps: int) -> Window {
+    let corner = #alloc rolled(rig)
+    let length = 1.0 / f32(rig.setting.rate)
+    let single = rig.setting.sub_steps == 1
+    let law    = Law.of(rig.body_hertz, sub_step_length(rig.setting))
+    #alloc hold_speed(corner, rig.speed)
+    let first = pose_of(corner, rig.speed)
+    #alloc step(corner)
+    let second = pose_of(corner, rig.speed)
+    let start  = State.after(first, second, normal_impulse_of(corner.wheel), length)
+    let mut before          = start
+    let mut applied: f64    = 0.0
+    let mut estimate: f64   = 0.0
+    let mut original: f64   = 0.0
+    let mut matched: f64    = 0.0
+    let mut depth: f64      = 0.0
+    let mut turning: f64    = 0.0
+    let mut mismatch: f64   = 0.0
+    let mut terms: f64      = 0.0
+    let mut allowances: f64 = 0.0
+    let mut kept            = start.spring
+    let mut followed        = start.spring
+    for _ in 0..steps {
+        #alloc hold_speed(corner, rig.speed)
+        #alloc step(corner)
+        let pose     = pose_of(corner, rig.speed)
+        let after    = State.after(before.pose, pose, normal_impulse_of(corner.wheel), length)
+        let mean     = 0.5 * (before.pose.travel + pose.travel)
+        let read     = length * ((law.stiffness * mean) + (law.damping * (pose.travel - before.pose.travel) / length))
+        set applied  = applied - f64(after.spring)
+        set estimate = estimate + f64(read)
+        set depth    = depth + f64(mean)
+        set turning  = turning + f64(pose.turn)
+        set terms    = terms + f64(abs(read) + abs(after.spring))
+        if single {
+            let found      = law.passes_of(before, after)
+            let solved     = law.pass(kept, before.pose.travel, found.relax_velocity)
+            set kept       = law.pass(solved, pose.travel, found.relax_velocity)
+            let first_end  = law.pass(followed, before.pose.travel, found.solve_velocity)
+            set followed   = law.pass(first_end, pose.travel, found.relax_velocity)
+            set matched    = matched - f64(kept)
+            set original   = original - f64(followed)
+            set mismatch   = mismatch + f64(found.solve_velocity - found.relax_velocity)
+            set terms      = terms + f64(found.reach + abs(solved) + abs(kept) + abs(first_end) + abs(followed))
+            set allowances = allowances + f64(law.sub_step_allowance(before, after))
+        }
+        set before = after
+    }
+    return Window(applied = f32(applied), estimate = f32(estimate), original = f32(original), matched = f32(matched), mean_travel = f32(depth / f64(steps)), mean_turn = f32(turning / f64(steps)), mismatch = f32(mismatch), change = before.pose.travel - start.pose.travel, carried = kept - start.spring, separation = followed - kept, terms = f32(terms), allowances = f32(allowances))
+}
+
+// How far the estimate is over what the spring applied, as a share of it.
+fn over_read(estimate: f32, applied: f32) -> f32 {
+    return (estimate / applied) - 1.0
+}
+
+fn percent(share: f32) -> Fixed {
+    return Fixed.from(f64(share * 100.0), 2)
+}
+
+// The windows are two seconds of the steady roll after the run-up.
+let WINDOW_SECONDS: f32 = 2.0
+
+// The estimate as the car reads it (src/sim/wheel.pmr's suspension_estimate: the spring's k x + c rate plus the wheel's
+// weight), over the car's momentum, which a steady car has as its whole weight (the chassis' share and the wheel's): the same
+// normalisation the car's figures of L-RMADK4UZQE2FMWVR have, which the spring-only share (`over_read`) is not.
+fn car_over_read(found: Window) -> f32 {
+    let weight = -GRAVITY
+    return (((found.estimate / WINDOW_SECONDS) + (WHEEL_MASS * weight)) / ((CHASSIS_MASS + WHEEL_MASS) * weight)) - 1.0
+}
+
+fn print_window_header() {
+    println("| m/s | rate | sub-steps | body Hz | rig | post-relax spin % | travel mm | applied N | spring over % | as the car reads it over % | law on the measured states over applied % | estimate over the matched twin % | mismatch term % of applied | excess the term leaves % of applied |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+}
+
+fn print_window(rig: Rig, found: Window) {
+    if rig.setting.sub_steps == 1 {
+        let law = Law.of(rig.body_hertz, sub_step_length(rig.setting))
+        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | ${percent(over_read(found.original, found.applied))} | ${percent(over_read(found.estimate, found.matched))} | ${percent(law.mismatch_term(found) / found.applied)} | ${percent(((found.estimate - found.applied) + law.mismatch_term(found)) / found.applied)} |")
+    } else {
+        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | - | - | - | - |")
+    }
+}
+
+// The load figure the estimate is held to on the rest rig, DESIGN's 2 % (rest_fixture's SUM_SHARE): what the spring's estimate
+// may be over the force it applies and still be taken for it.
+let LOAD_BUDGET: f32     = 0.02
+let SWEEP_HERTZ: [3]f32  = [1.0, 2.0, 4.0]
+let SWEEP_SPEEDS: [2]f32 = [5.0, 15.0]
+
+// Where the window sums the law without the mismatch to the estimate, and by how much they differ, is worked out from the
+// sums of the law's recursion over a window of N sub-steps, I_j = s^2 I_(j-1) - s^2 m (c + b x_(j-1)) - s m (c + b x_j) with
+// c the travel's rate, s = 1 - impulseScale and the travel's trapezoid X: the law's impulse is then
+//   k h X + damping dx + k h dx (1 + impulseScale / (2 (1 + s))) + s^2 (I_N - I_0) / (1 - s^2)
+// with dx the travel's change over the window, against the estimate's k h X + damping dx. The terms beyond the estimate are
+// of the window's travel change and the impulse's carried over its ends, which are small against a window's impulses.
+fn matched_less_estimate(law: Law, found: Window) -> f32 {
+    let retained = 1.0 - law.soft.impulse
+    return (law.stiffness * law.h * found.change * (1.0 + (law.soft.impulse / (2.0 * (1.0 + retained))))) + (retained * retained * found.carried / (1.0 - (retained * retained)))
+}
+
+// The window's original recurrence and its matched twin differ by the mismatch alone. With d_j = original_j - matched_j, the two
+// passes' impulses differ in the solve pass's speed only, so d_j = s^2 d_(j-1) - s^2 m (cdot_solve - cdot_relax) exactly, d_0 = 0,
+// and summed over the window (1 - s^2) sum(d) = s^2 (d_0 - d_N) - s^2 m sum(cdot_solve - cdot_relax). The window's applied
+// impulse is minus the sum of the impulses, so what the original applied over the matched is
+//   s^2 (m sum(cdot_solve - cdot_relax) + d_N) / (1 - s^2)
+fn mismatch_term(law: Law, found: Window) -> f32 {
+    let retained = (1.0 - law.soft.impulse) * (1.0 - law.soft.impulse)
+    return retained * ((law.mass * found.mismatch) + found.separation) / (1.0 - retained)
+}
+
+// How far a window's sum of a recurrence's impulses may lie from the sum of the measured ones, GIVEN that each sub-step's law
+// holds within its allowance: the recurrence carries a step's error on at s^2 a step, so the error a step leaves is at most its
+// allowance over (1 - s^2), and a window's sum the sum of the allowances over (1 - s^2), with the window's own arithmetic
+// (`terms`) added. The local allowances are what `_law` asserts, at the sampled steps; a passing window shows the sums agree,
+// not that every step's law holds, since errors of opposite signs may cancel in a sum.
+fn window_rounding(law: Law, found: Window) -> f32 {
+    let retained = (1.0 - law.soft.impulse) * (1.0 - law.soft.impulse)
+    return (found.allowances + rounding_of(WINDOW_OPERATIONS, found.terms)) / (1.0 - retained)
+}
+
+// The shares the post-relax spin is read in, to tell a rig that holds the spin from one that lets it turn (not to measure the
+// turn's size): a held wheel's is under 2 % of the road's speed (DESIGN's budget, no more), and a turning one's over half of it.
+let HELD_TURN: f32    = 0.02
+let TURNING_TURN: f32 = 0.5
+
+// The estimate is over what the spring applied where the wheel rolls fast, and is not where it does not turn. The second
+// application of the spring in relax is not what makes it so: the wheel that does not turn has both applications and no
+// over-read, and the over-read of the one that does is the mismatch term's, the law's recurrence on the measured states, run
+// offline over the window, reproducing the applied impulse and differing from its matched twin by that term and nothing else.
+// Four rigs, to tell the turn from the friction the held wheel slides with: rolling and held, with and without the road's
+// friction. On these rigs the over-read needs a wheel that turns and not the road's friction; that says nothing of the friction
+// impulses L-AVTHOATPZEICXE2S reads, which are a separate matter.
+#alloc fn test_wheel_contact_spring_force_sweep() {
+    print_window_header()
+    for hertz in SWEEP_HERTZ {
+        for speed in SWEEP_SPEEDS {
+            let setting = Setting.baseline(240).with_sub_steps(1)
+            for rig in controls(setting, speed, hertz) {
+                let found = #alloc window(rig, int(WINDOW_SECONDS) * setting.rate)
+                print_window(rig, found)
+                let law      = Law.of(hertz, sub_step_length(setting))
+                let measured = over_read(found.estimate, found.applied)
+                let bound    = law.window_rounding(found)
+                assert(abs(found.original - found.applied) <= bound, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the law's recurrence on the measured states gives ${found.original} N s over the window, the momentum ${found.applied} N s, rounding allows ${bound}")
+                assert(abs((found.matched - found.estimate) - law.matched_less_estimate(found)) <= bound, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the law without the mismatch less the estimate is ${found.matched - found.estimate} N s, the recursion's closed form ${law.matched_less_estimate(found)} N s")
+                assert(abs((found.original - found.matched) - law.mismatch_term(found)) <= bound, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the law's recurrence over its matched twin is ${found.original - found.matched} N s, the mismatch term ${law.mismatch_term(found)} N s")
+                assert(abs((found.estimate - found.applied) + law.mismatch_term(found)) <= (LOAD_BUDGET * abs(found.applied)), "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the estimate is ${found.estimate - found.applied} N s over the applied impulse, the mismatch term accounts for ${-law.mismatch_term(found)} N s")
+                if rig.spin == Spin.Locked {
+                    assert(found.mean_turn <= HELD_TURN, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the held wheel turns at ${found.mean_turn} of the road's speed")
+                    assert(abs(measured) <= LOAD_BUDGET, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the estimate is ${measured} over the applied impulse")
+                } else {
+                    assert(found.mean_turn >= TURNING_TURN, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the wheel turns at only ${found.mean_turn} of the road's speed")
+                }
+                if rig.spin == Spin.Rolling {
+                    if speed <= SWEEP_SPEEDS[0] {
+                        assert(abs(measured) <= LOAD_BUDGET, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the estimate is ${measured} over the applied impulse")
+                    } else {
+                        assert(measured > LOAD_BUDGET, "${name_of(rig)} at ${speed} m/s, body hertz ${hertz}: the estimate is only ${measured} over the applied impulse")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The same over-read at the step rates and sub-step counts of L-RMADK4UZQE2FMWVR's sweep: the rig reads what the car did.
+fn wide_settings() -> [7]Setting {
+    return [Setting.baseline(60).with_sub_steps(1), Setting.baseline(60), Setting.baseline(60).with_sub_steps(SHIPPED_SUB_STEPS), Setting.baseline(120).with_sub_steps(2), Setting.baseline(240).with_sub_steps(1), Setting.baseline(240), Setting.baseline(240).with_sub_steps(SHIPPED_SUB_STEPS)]
+}
+
+#alloc fn test_wheel_contact_spring_force_settings() {
+    print_window_header()
+    for setting in wide_settings() {
+        let rigs = controls(setting, LIFTING_SPEED, BODY_HERTZ)
+        for rig in [rigs[0], rigs[1]] {
+            let found = #alloc window(rig, int(WINDOW_SECONDS) * setting.rate)
+            print_window(rig, found)
+            let measured = over_read(found.estimate, found.applied)
+            if rig.spin == Spin.Locked {
+                assert(abs(measured) <= LOAD_BUDGET, "${setting.rate} Hz, ${setting.sub_steps} sub-steps, ${name_of(rig)}: the estimate is ${measured} over the applied impulse")
             }
         }
     }

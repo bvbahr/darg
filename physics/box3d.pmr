@@ -331,6 +331,13 @@ pub struct Counters {
 // manifolds a touching contact holds are there; a contact whose shapes are apart is not.
 #link("b3Body_GetContactData") pub extern fn body_get_contact_data(body: BodyId, data: *mut ContactData, capacity: i32) -> i32
 
+// How many contact objects the body is in now, touching or not, with any body: Box3D makes one for each pair of shapes
+// whose fattened bounding boxes overlap and whose filter and joints do not keep them apart, and removes it when they part.
+// Zero at the time of the call proves the body is in no contact object then, which the touching contacts of
+// `body_get_contact_data` cannot; it says nothing of pairs that were made and removed since. Box3D calls the count
+// conservative: it is an upper bound on the contacts a read finds, not their number.
+#link("b3Body_GetContactCapacity") pub extern fn body_get_contact_capacity(body: BodyId) -> i32
+
 // What the sub-steps of the last step pushed along the normals of every manifold point of a contact, in newton seconds:
 // above zero when some point took an impulse in the step (a speculative point can too, so it is not proof the shapes
 // touched), zero when no point received a normal impulse. Box3D's own force estimate is half of this over the step's length
@@ -690,19 +697,62 @@ fn MassData.massless() -> MassData {
 // are checked whatever the body is. The replay reads every shape, so it costs as many calls as the body has shapes: a
 // body built by n shape calls with the mass update on costs n^2/2 of them in all, as Box3D's own updates do.
 fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
-    if not mass_data_is_finite(added) {
-        return false
-    }
+    let predicted = (replayed_mass(body, density, added)) orelse return false
     if #unsafe raw_body_get_type(body) != BODY_DYNAMIC {
         return true
     }
+    return centre_and_inertia_are_usable(body, predicted.center, predicted.inertia)
+}
+
+// The mass, centre of mass and inertia tensor `b3Body_GetMassData` gives once a shape of density `density` and mass data
+// `added` is attached with the mass update on, as `body_takes_mass` replays them, or none when the replay meets a number
+// that is not finite (or a body with more shapes than it reads). It is the replay's own result, which physics/box3d_test.pmr
+// compares bitwise with what Box3D installs, as no yes or no can show.
+fn replayed_mass(body: BodyId, density: f32, added: MassData) -> ?MassData {
+    if not mass_data_is_finite(added) {
+        return none
+    }
+    if #unsafe raw_body_get_type(body) != BODY_DYNAMIC {
+        return MassData.massless()
+    }
     let count = int(#unsafe raw_body_get_shape_count(body))
     if count >= MAX_SHAPES_WITH_MASS_UPDATE {
-        return false
+        return none
     }
-    let listed = listed_shapes(body, count)
+    let listed  = listed_shapes(body, count)
+    let moments = (mass_and_weighted_centres(&listed, count, density, added)) orelse return none
 
-    // body.c:937-952: the mass, the sum of the shapes' centres weighted by it, its reciprocal and the centre.
+    // body.c:948-952: a mass that is not above zero leaves the weighted sum as the centre, unscaled. A mass below zero is
+    // refused outright: only a negative volume gives one, and `hull_is_supported` has refused that.
+    if not (math32::is_finite(moments.mass) and (moments.mass >= 0.0) and is_finite3(moments.weighted)) {
+        return none
+    }
+    let inverse_mass = if moments.mass > 0.0 {
+        1.0 / moments.mass
+    } else {
+        0.0
+    }
+    let centre = if moments.mass > 0.0 {
+        moments.weighted * inverse_mass
+    } else {
+        moments.weighted
+    }
+    if not (math32::is_finite(inverse_mass) and is_finite3(centre)) {
+        return none
+    }
+    let inertia = inertia_about(centre, &listed, count, density, added)
+    if not matrix_is_finite(inertia) {
+        return none
+    }
+    return MassData(mass = moments.mass, center = centre, inertia = inertia)
+}
+
+// The sum of the masses of a body's shapes and of their centres each weighted by its mass.
+struct Moments { mass: f32, weighted: vecmath::Vec3 }
+
+// body.c:937-946: the mass and the weighted centres, the new shape first and then the listed ones in order; none when a
+// listed shape's mass data is not finite.
+fn mass_and_weighted_centres(listed: *[MAX_SHAPES_WITH_MASS_UPDATE]ShapeId, count: int, density: f32, added: MassData) -> ?Moments {
     let mut mass: f32 = 0.0
     let mut weighted  = vecmath::ZERO3
     if density != 0.0 {
@@ -714,32 +764,17 @@ fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
         if density_listed != 0.0 {
             let data = listed_shape_mass(listed[i], density_listed)
             if not mass_data_is_finite(data) {
-                return false
+                return none
             }
             set mass     = mass + data.mass
             set weighted = mul_add(weighted, data.mass, data.center)
         }
     }
-    // body.c:948-952: a mass that is not above zero leaves the weighted sum as the centre, unscaled. A mass below zero is
-    // refused outright: only a negative volume gives one, and `hull_is_supported` has refused that.
-    if not (math32::is_finite(mass) and (mass >= 0.0) and is_finite3(weighted)) {
-        return false
-    }
-    let inverse_mass = if mass > 0.0 {
-        1.0 / mass
-    } else {
-        0.0
-    }
-    let centre = if mass > 0.0 {
-        weighted * inverse_mass
-    } else {
-        weighted
-    }
-    if not (math32::is_finite(inverse_mass) and is_finite3(centre)) {
-        return false
-    }
+    return Moments(mass = mass, weighted = weighted)
+}
 
-    // body.c:955-966: each shape's inertia, shifted to the centre by b3Steiner, summed in the same order.
+// body.c:955-966: each shape's inertia, shifted to `centre` by b3Steiner, summed in the same order.
+fn inertia_about(centre: vecmath::Vec3, listed: *[MAX_SHAPES_WITH_MASS_UPDATE]ShapeId, count: int, density: f32, added: MassData) -> Matrix3 {
     let mut inertia = Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3)
     if (density != 0.0) and (added.mass != 0.0) {
         set inertia = shifted_into(inertia, added, centre)
@@ -753,11 +788,7 @@ fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
             }
         }
     }
-    if not matrix_is_finite(inertia) {
-        return false
-    }
-
-    return centre_and_inertia_are_usable(body, centre, inertia)
+    return inertia
 }
 
 // `total` with the inertia of `data` added, shifted to `centre` by b3Steiner (body.c:963-965).

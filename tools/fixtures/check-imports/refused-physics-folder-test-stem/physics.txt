@@ -1,0 +1,4 @@
+# A binding that is a folder module of one file and one function; a file of it named exactly _test.pmr is not a test file.
+module ../physics/body
+library physics/lib/libbody.a
+extern b3Made

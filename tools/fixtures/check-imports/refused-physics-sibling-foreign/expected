@@ -1,0 +1,2 @@
+physics/body_test.pmr:4: extern: a test file of a physics module declares no foreign function
+physics/body_test.pmr:2: #library: a test file of a physics module links no library

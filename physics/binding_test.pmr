@@ -7,7 +7,8 @@
 // probe/layout_probe.c is test-only C that reads Box3D's structs by field name. It is not the binding's adapter.
 //
 // A module of its own, not box3d's test sibling: pomar loads the _test files of every module a test build imports, so
-// a sibling's C and externs would be reachable from the simulation's tests (`mise run check-imports` refuses one).
+// a sibling's C and externs would be reachable from the simulation's tests (`mise run check-imports` refuses them in
+// one; box3d_test.pmr is the sibling that has none).
 import "std/vecmath"
 import "box3d"
 
