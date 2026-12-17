@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#MISE description="Run the tests whose verdict is wall-clock time or thread scheduling (test_timing_), alone: a step's cost against its budget, the workers' threads"
+# Another process on the host changes what these measure, so `mise run test` and `mise run box3d-test` skip them (they
+# say so and pass) and this runs them with nothing else of this checkout's running. CI runs it as a step of its own and
+# AGENTS.md asks for it before a commit; a host with other builds on it may still see one fail, and it fails the task,
+# not the suite. No deadline for a test, as in mise-tasks/test. Arguments go to pomar test (--release).
+#
+# A skip, a misspelt prefix and a test that returned early all pass, so each test ends by printing a marker, and the
+# task fails unless every one below was printed. `timing-judged: LABEL` means the test asserted its bound and held it;
+# `timing-ran: LABEL` means a record-only test ran to its end, with a cost or with an invalid workload, and asserts
+# nothing. The markers are listed here, and only here: a new test is added to its project's list.
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+repo=$(dirname "$tasks")
+
+markers_src=("timing-judged: shipped" "timing-ran: 60 Hz in 4" "timing-ran: 120 Hz in 4" "timing-ran: 240 Hz in 4")
+markers_physics=("timing-judged: worker threads")
+
+"$tasks/box3d"
+cd "$repo"
+export DARG_RUN_TIMING=1
+mkdir -p "$TMPDIR"
+output=$(mktemp "$TMPDIR/test-timing.XXXXXX")
+trap 'rm -f "$output"' EXIT
+
+failed=0
+for project in src physics; do
+    markers="markers_$project[@]"
+    status=0
+    # -v shows what a passing test printed.
+    pomar test "$project" --run test_timing_ --timeout 0 -v "$@" | tee "$output" || status=${PIPESTATUS[0]}
+    ((status == 0)) || failed=1
+    for marker in "${!markers}"; do
+        grep --quiet --fixed-strings --line-regexp --regexp "$marker" <(sed 's/^ *//' "$output") \
+            || { echo "test-timing: the $project test of '$marker' did not run to its end" >&2; failed=1; }
+    done
+done
+exit "$failed"

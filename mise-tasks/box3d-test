@@ -7,4 +7,7 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
 "$tasks/box3d"
 cd "$(dirname "$tasks")"
-exec pomar test physics "$@"
+# No deadline for a test, as in mise-tasks/test: pomar's default 10 s fails a right test on a busy host.
+# The timing tests run only where mise run test-timing asks for them, whatever the caller's environment holds.
+unset DARG_RUN_TIMING
+exec pomar test physics --timeout 0 "$@"

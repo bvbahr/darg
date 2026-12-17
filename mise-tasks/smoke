@@ -15,4 +15,4 @@ cd "$repo"
 "$tasks/headless" "$DARG_BUILD/out/darg" -frames 30 -throttle 1 -steer 0.5
 "$tasks/headless" "$DARG_BUILD/out/darg" -frames 30 -start s5a_cruise_60 -throttle 1 -handbrake 1
 "$tasks/headless" "$DARG_BUILD/out/darg" -frames 30 -view orbit
-"$tasks/headless" env DARG_REQUIRE_DISPLAY=1 DARG_REQUIRE_VEHICLE_SOURCES=1 pomar test "$repo/src" --run test_gl_
+"$tasks/headless" env -u DARG_RUN_TIMING DARG_REQUIRE_DISPLAY=1 DARG_REQUIRE_VEHICLE_SOURCES=1 pomar test "$repo/src" --timeout 0 --run test_gl_

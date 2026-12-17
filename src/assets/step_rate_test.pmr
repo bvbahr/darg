@@ -22,7 +22,8 @@ import "assets/classic_fixture"
 
 // The 4x4 through the rig at each candidate step rate, against the gates that choose it (S4 DESIGN, "Step rate"): the
 // scenarios of the step_rate_fixture, the launch's travel, and the step's cost, which the simulation cannot read a clock
-// to measure. Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+// to measure and which `mise run test-timing` runs apart from the rest. Where nothing was fetched the tests say so and
+// pass (assets/classic_fixture).
 //
 // Every candidate is run so that its figures are on the record: a candidate that does not hold a gate only prints its
 // figures, and the rate the game ships at is judged by every bound.
@@ -37,7 +38,8 @@ let PITCH_LIMIT = 85.0
     return some(made.vehicle)
 }
 
-// What a rate comes to against the gates of the scenarios, the launch's travel and the step's cost, judged under `mode`.
+// What a rate comes to against the gates of the scenarios and the launch's travel, judged under `mode`. The step's cost is
+// measured by the test_timing_ tests below.
 #alloc fn measure(rate: step_rate::Rate, mode: scenario_fixture::Mode) {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -49,7 +51,17 @@ let PITCH_LIMIT = 85.0
     let mut report = scenario_fixture::Report.begin(mode)
     step_rate_fixture::judge_the_travel_moved(&mut report, "launch: the furthest any spring moved in ten steps, in metres", moved, step_rate_fixture::LAUNCH_TRAVEL_MOST)
     scenario_fixture::finish(&report)
-    #alloc judge_cost(&mut allocator, vehicle, rate, mode)
+}
+
+// What a rate costs a step, judged under `mode`, where the tests of wall-clock time are asked for (timing_asked). judge_cost
+// prints the marker mise run test-timing looks for: a test that was skipped, or never found, prints none.
+#alloc fn measure_cost(label: Str, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    if not (#alloc timing_asked(&mut allocator)) then return
+    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
+    #alloc judge_cost(&mut allocator, label, vehicle, rate, mode)
 }
 
 // The rate the game ships at holds every gate, each by its bound.
@@ -82,6 +94,42 @@ let PITCH_LIMIT = 85.0
 }
 
 // ---- the cost of a step ------------------------------------------------------------------------------------------------------
+
+// The step's cost is a wall-clock verdict, which another process on the host can change: a run beside other builds is slower
+// for no fault of the step. So its tests are named test_timing_, which `mise run test` skips, saying so, and `mise run
+// test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set. A skip passes, so the task fails unless each judge
+// printed its `timing-judged:` or `timing-ran:` marker, which it lists by name.
+let TIMING_VARIABLE = "DARG_RUN_TIMING"
+
+// Whether the tests of wall-clock time were asked for, saying so when not.
+#alloc fn timing_asked(allocator: *mut mem::Allocator) -> bool {
+    if os::getenv(mut allocator, TIMING_VARIABLE) != none {
+        return true
+    }
+    println("skipped: a test of wall-clock time, which mise run test-timing runs")
+    return false
+}
+
+// The rate the game ships at costs a step within the budget.
+#alloc fn test_timing_the_4x4_step_cost_at_the_shipped_rate_is_within_budget() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc measure_cost("shipped", shipped_rate_fixture::shipped_rate(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+// The candidates not shipped, on the record with their costs.
+
+#alloc fn test_timing_the_4x4_step_cost_at_60_hz_in_4_sub_steps_is_measured() {
+    #alloc measure_cost("60 Hz in 4", step_rate::CANDIDATES[0], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_timing_the_4x4_step_cost_at_120_hz_in_4_sub_steps_is_measured() {
+    #alloc measure_cost("120 Hz in 4", step_rate::CANDIDATES[1], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_timing_the_4x4_step_cost_at_240_hz_in_4_sub_steps_is_measured() {
+    #alloc measure_cost("240 Hz in 4", step_rate::CANDIDATES[2], scenario_fixture::Mode.Record)
+}
 
 // The workload DESIGN names: the shipped course with its targets moving as authored from the first step, and the 4x4 with
 // all its chassis boxes put at the standing runup's start and launched at 15 m/s, coasting with no command. 1 s warms it and
@@ -202,7 +250,9 @@ fn is_within_budget(cost: *Cost) -> bool {
 
 // The step's cost at `rate` under the workload, printed with the host it was taken on. A run that left the runup is not the
 // workload, so it prints no cost, in either mode; under Judge the cost must be of a valid workload and within the budget.
-#alloc fn judge_cost(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+// It ends by printing `timing-judged: label` after both assertions held; under Record, which asserts nothing, `timing-ran:
+// label` after either outcome, the cost line or the invalid workload.
+#alloc fn judge_cost(allocator: *mut mem::Allocator, label: Str, vehicle: car::Vehicle, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
     let cost  = #alloc Cost.of_workload(mut allocator, vehicle, rate)
     let valid = stayed_on_the_runup(&cost)
     if valid {
@@ -213,6 +263,9 @@ fn is_within_budget(cost: *Cost) -> bool {
     if mode == scenario_fixture::Mode.Judge {
         assert(valid, "the workload left the runup: ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
         assert(is_within_budget(&cost), "the 95th percentile of a step is ${cost.percentile} ns, over the budget of ${COST_BUDGET_NANOS}")
+        println("timing-judged: ${label}")
+    } else {
+        println("timing-ran: ${label}")
     }
 }
 

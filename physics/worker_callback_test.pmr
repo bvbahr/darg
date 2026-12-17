@@ -1,10 +1,11 @@
 // W9, the friction callback on worker threads (W, DESIGN.md "W9"): a crowd of boxes of mixed frictions stepped with four workers
 // through a callback that wraps the rule and watches every call from C (probe/worker_probe.c, test-only): each call must return
-// the product of its two frictions, be handed only the frictions the crowd's shapes have, and the calls must come from more than
-// one thread. The rule is the simulation's `mix_friction`, copied here as the same one expression: this module cannot import the
+// the product of its two frictions and be handed only the frictions the crowd's shapes have, and the calls must come from more
+// than one thread (a test of scheduling, which `mise run test-timing` runs apart). The rule is the simulation's `mix_friction`, copied here as the same one expression: this module cannot import the
 // simulation, whose own modules reach their content by project paths, so what runs on the threads is the rule's twin, and the
 // simulation's own callback is shown pure by its generated C (the unit's STATE.md quotes it).
 // A module of its own beside binding_test, for the same reason: box3d is imported, never a test sibling of it.
+import "std/os"
 import "std/vecmath"
 import "box3d"
 
@@ -87,7 +88,17 @@ fn friction_of_kind(kind: int) -> f32 {
     return reports / 2
 }
 
-#alloc fn test_the_friction_callback_on_four_workers_returns_the_product_of_every_pair_and_runs_on_more_than_one_thread() {
+// What the crowd's run showed: how many contacts touched after a second, and what the callback's calls came to.
+struct Crowd {
+    touching:  int,
+    calls:     u64,
+    wrong:     u64,
+    strangers: u64,
+    threads:   int,
+}
+
+// The crowd stepped for RUN_STEPS with four workers through the probe's callback.
+#alloc fn Crowd.run() -> Crowd {
     let mut frictions = [FRICTION_SLOTS]f32(fill = 0.0)
     for kind in 0..FRICTION_KINDS {
         set frictions[kind] = friction_of_kind(kind)
@@ -122,14 +133,37 @@ fn friction_of_kind(kind: int) -> f32 {
     }
     #unsafe destroy_world(world)
 
-    let calls     = #unsafe probe_worker_calls()
-    let wrong     = #unsafe probe_worker_not_product()
-    let strangers = #unsafe probe_worker_strangers()
-    let threads   = #unsafe probe_worker_thread_count()
-    println("the crowd touched in at least ${touching} contacts after a second; its callback was called ${calls} times, ${wrong} returned other than the product, ${strangers} had a friction no shape has, from ${threads} threads")
-    assert(touching >= TOUCHING_NEEDED, "the crowd touches in only ${touching} contacts")
-    assert(calls > 0, "the callback was never called")
-    assert(wrong == 0, "${wrong} calls returned other than the product of their frictions")
-    assert(strangers == 0, "${strangers} calls were handed a friction no shape has")
-    assert(threads >= 2, "the callback ran on ${threads} thread")
+    let crowd = Crowd(
+        touching  = touching,
+        calls     = #unsafe probe_worker_calls(),
+        wrong     = #unsafe probe_worker_not_product(),
+        strangers = #unsafe probe_worker_strangers(),
+        threads   = #unsafe probe_worker_thread_count(),
+    )
+    println("the crowd touched in at least ${crowd.touching} contacts after a second; its callback was called ${crowd.calls} times, ${crowd.wrong} returned other than the product, ${crowd.strangers} had a friction no shape has, from ${crowd.threads} threads")
+    assert(crowd.touching >= TOUCHING_NEEDED, "the crowd touches in only ${crowd.touching} contacts")
+    return crowd
+}
+
+#alloc fn test_the_friction_callback_on_four_workers_returns_the_product_of_every_pair() {
+    let crowd = #alloc Crowd.run()
+    assert(crowd.calls > 0, "the callback was never called")
+    assert(crowd.wrong == 0, "${crowd.wrong} calls returned other than the product of their frictions")
+    assert(crowd.strangers == 0, "${crowd.strangers} calls were handed a friction no shape has")
+}
+
+// Which threads Box3D's scheduler hands a step's tasks is up to the operating system: a host busy with other builds may run
+// them all on one, for no fault of the binding. So this test is named test_timing_, which `mise run box3d-test` skips,
+// saying so, and `mise run test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set. A skip passes, so the task
+// fails unless this printed its `timing-judged:` marker, which it lists by name.
+#alloc fn test_timing_the_friction_callback_on_four_workers_runs_on_more_than_one_thread() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    if os::getenv(&mut allocator, "DARG_RUN_TIMING") == none {
+        println("skipped: a test of scheduling, which mise run test-timing runs")
+        return
+    }
+    let crowd = #alloc Crowd.run()
+    assert(crowd.threads >= 2, "the callback ran on ${crowd.threads} thread")
+    println("timing-judged: worker threads")
 }
