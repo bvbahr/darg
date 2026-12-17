@@ -34,26 +34,7 @@ const float CENSUS_OFFSET = 0.37f;
 const float REST_TOLERANCE = 0.008f;
 alias CUBE_HALF = sim_scene::CUBE_HALF;
 
-// A course loaded from `texts`, and a simulation of it standing on the start `start`.
-struct Scene
-{
-	course::Course course;
-	sim::Sim sim;
-	tuning::Tuning tuning;
-}
-
-fn void Scene.open(&self, fixtures::CourseTexts texts, String start)
-{
-	fixtures::read_course(texts, &self.course);
-	self.tuning = sim_scene::game_tuning_at(start);
-	self.sim = sim_scene::make(&self.tuning, &self.course);
-}
-
-fn void Scene.close(&self)
-{
-	self.sim.destroy();
-	self.course.free();
-}
+alias Scene = sim_scene::Scene;
 
 fn void Scene.run(&self, float seconds)
 {

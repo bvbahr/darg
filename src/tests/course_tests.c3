@@ -30,23 +30,29 @@ const String SECOND_WAYPOINT = ",\n        { \"position\": [-12.0, 0.52, 10.0], 
 // The end of the first material; materials inserted here come before concrete, the ramp's.
 const String DIRT_MATERIAL_END = "\"color\": [0.45, 0.33, 0.22] }";
 
-// `texts` refused, with a message that mentions `mentions`.
-fn void refuses_texts(String name, fixtures::CourseTexts texts, String mentions)
+// `texts` refused, with a message that mentions `mentions`; with a `file`, the message also opens by naming it.
+fn void refuses_texts(String name, fixtures::CourseTexts texts, String mentions, String file = "")
 {
 	course::Course loaded;
 	defer loaded.free();
 	content::Refusal refusal;
 	assert(!fixtures::load_course(texts, &loaded, &refusal), "%s: the course loaded", name);
 	assert(refusal.message().contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, refusal.message(), mentions);
+	if (file.len > 0)
+	{
+		String opening = string::tformat("course: %s: ", file);
+		assert(refusal.message().starts_with(opening), "%s: refused with '%s', which does not open with '%s'", name, refusal.message(), opening);
+	}
 	assert(loaded.elements.len() == 0 && loaded.materials.len() == 0, "%s: a refused course is left with records", name);
 }
 
-// The fixture course with `from` replaced by `to` in `file`, refused.
-fn void refuses(String name, String file, String from, String to, String mentions)
+// The fixture course with `from` replaced by `to` in `file`, refused, the message naming `file` unless `refused_in`
+// names the part that refuses it (a rule that holds across parts is refused in the part that comes later).
+fn void refuses(String name, String file, String from, String to, String mentions, String refused_in = "")
 {
 	@pool()
 	{
-		refuses_texts(name, fixtures::fixture_course_texts().mutated(file, from, to), mentions);
+		refuses_texts(name, fixtures::fixture_course_texts().mutated(file, from, to), mentions, refused_in.len > 0 ? refused_in : file);
 	};
 }
 
@@ -55,7 +61,7 @@ fn void refuses_both(String name, String file, String from, String to, String al
 {
 	@pool()
 	{
-		refuses_texts(name, fixtures::fixture_course_texts().mutated(file, from, to).mutated(file, also_from, also_to), mentions);
+		refuses_texts(name, fixtures::fixture_course_texts().mutated(file, from, to).mutated(file, also_from, also_to), mentions, file);
 	};
 }
 
@@ -278,7 +284,8 @@ fn void an_id_that_breaks_the_rule_or_repeats_is_refused() @test
 		"course.json",
 		"[\"ground.json\"]",
 		"[\"ground.json\", \"duplicate.json\"]",
-		"course: duplicate.json: elements[0] \"slab\".id \"slab\" is already defined in ground.json: elements[0] \"slab\""
+		"course: duplicate.json: elements[0] \"slab\".id \"slab\" is already defined in ground.json: elements[0] \"slab\"",
+		"duplicate.json"
 	);
 	refuses("a material is defined twice", "ground.json", "{ \"id\": \"concrete\"", "{ \"id\": \"dirt\"", "materials[1] \"dirt\".id \"dirt\" is already defined in ground.json: materials[0] \"dirt\"");
 }
@@ -631,7 +638,8 @@ fn void a_start_that_is_malformed_is_refused() @test
 		"ground.json",
 		"    { \"id\": \"start\", \"note\": \"on the slab, facing +z\", \"position\": [0.0, 0.0, -10.0], \"yaw_deg\": 0.0, \"speed\": 0.0 }\n",
 		"",
-		"course: course.json: the course has no start in any of its 1 parts"
+		"course: course.json: the course has no start in any of its 1 parts",
+		"course.json"
 	);
 	refuses("a start is 600 m out", "ground.json", START_POSITION, "\"position\": [0.0, 0.0, -600.0]", "starts[0] \"start\".reaches 600.0 m");
 }
@@ -745,6 +753,11 @@ fn void a_prop_that_is_malformed_is_refused() @test
 fn void a_prop_with_a_weight_out_of_range_is_refused() @test
 {
 	refuses("a prop that weighs a ship", "ground.json", "\"mass\": 20.0", "\"mass\": 5001.0", "props[0] \"crate\".mass must be from 0.05 to 5000, got 5001");
+	// Just past a bound is past it, though it rounds onto the bound as a float.
+	refuses("a prop a hair over the most", "ground.json", "\"mass\": 20.0", "\"mass\": 5000.0001", "props[0] \"crate\".mass must be from 0.05 to 5000");
+	refuses("a prop a hair under the least", "ground.json", "\"mass\": 20.0", "\"mass\": 0.0500000005", "props[0] \"crate\".mass must be from 0.05 to 5000");
+	refuses("a prop a hair too dense", "ground.json", "\"density\": 400.0", "\"density\": 20000.0005", "props[1] \"cone\".density must be from 10 to 20000");
+	refuses("a prop a hair too thin", "ground.json", "\"density\": 400.0", "\"density\": 9.9999999", "props[1] \"cone\".density must be from 10 to 20000");
 	refuses("a prop that weighs under the least", "ground.json", "\"mass\": 20.0", "\"mass\": 0.04", "props[0] \"crate\".mass must be from 0.05 to 5000, got 0.04");
 	refuses("a prop denser than a lump of lead", "ground.json", "\"density\": 400.0", "\"density\": 20001.0", "props[1] \"cone\".density must be from 10 to 20000, got 20001");
 	refuses("a prop's density is not a number", "ground.json", "\"density\": 400.0", "\"density\": true", "props[1] \"cone\".density must be a number");

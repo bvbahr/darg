@@ -13,8 +13,7 @@ import darg::sim::command;
 import darg::sim::course;
 import darg::sim::frame;
 import darg::sim::pose;
-import darg::sim::sim;
-import darg::sim::tuning;
+import darg::sim::solid;
 import darg::tests::fixtures;
 import darg::tests::sim_scene;
 import std::io;
@@ -42,32 +41,17 @@ const int THROWN_STEPS = 6;
 const float THROWN_SPEED = 5.0f;
 const physics::Vec3 SPIN = { 8.0f, 5.0f, 3.0f };
 
-struct Scene
-{
-	course::Course course;
-	sim::Sim sim;
-	tuning::Tuning tuning;
-}
+alias Scene = sim_scene::Scene;
+alias angle_between = sim_scene::angle_between;
+alias same_transform_bits = sim_scene::same_transform_bits;
 
-fn void Scene.open(&self, fixtures::CourseTexts texts, String start)
-{
-	fixtures::read_course(texts, &self.course);
-	self.tuning = sim_scene::game_tuning_at(start);
-	self.sim = sim_scene::make(&self.tuning, &self.course);
-}
+fn void Scene.fixture(&self) => self.open(fixtures::fixture_course_texts());
 
-fn void Scene.close(&self)
-{
-	self.sim.destroy();
-	self.course.free();
-}
+// The fixture course with its mover not colliding, so the props rest.
+fn void Scene.quiet(&self) => self.open(sim_scene::without_contact());
 
-fn void Scene.fixture(&self) => self.open(fixtures::fixture_course_texts(), "start");
-
-// The fixture course with its mover not colliding: it runs its path and touches nothing, so the props rest.
-fn void Scene.quiet(&self) => self.open(without_contact(), "start");
-
-fn void Scene.run(&self, float seconds)
+// The simulation stepped, idle, for `seconds`.
+fn void Scene.step_for(&self, float seconds)
 {
 	int steps = (int)(seconds * self.tuning.step_hz + 0.5f);
 	for (int i = 0; i < steps; i++) self.sim.step(command::IDLE);
@@ -85,30 +69,6 @@ fn float solid_speed(BodyId body)
 {
 	physics::Vec3 v = physics::body_get_linear_velocity(body);
 	return math::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-}
-
-fn fixtures::CourseTexts without_contact()
-{
-	return fixtures::fixture_course_texts().mutated("ground.json", "\"mode\": \"pingpong\"", "\"collides\": false, \"mode\": \"pingpong\"");
-}
-
-fn float angle_between(quaternion::Quat a, quaternion::Quat b)
-{
-	float dot = math::abs(a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2] + a.v[3] * b.v[3]);
-	return 2.0f * math::acos(math::min(dot, 1.0f));
-}
-
-fn bool same_bits(pose::Transform a, pose::Transform b)
-{
-	if (bitcast(
-		a.position.x,
-		uint
-	) != bitcast(b.position.x, uint) || bitcast(a.position.y, uint) != bitcast(b.position.y, uint) || bitcast(a.position.z, uint) != bitcast(b.position.z, uint)) return false;
-	for (int i = 0; i < 4; i++)
-	{
-		if (bitcast(a.rotation.v[i], uint) != bitcast(b.rotation.v[i], uint)) return false;
-	}
-	return true;
 }
 
 // The largest difference of a component of two rotations written with the signs that agree: a turn of an angle moves
@@ -177,7 +137,7 @@ fn void props_set_down_on_the_ground_settle_under_a_millimetre_in_three_seconds(
 	scene.quiet();
 	defer scene.close();
 	assert(!scene.course.targets[0].collides, "the mutation applied");
-	scene.run(SETTLE_SECONDS);
+	scene.step_for(SETTLE_SECONDS);
 	foreach (i, &prop : scene.course.props)
 	{
 		float drift = scene.drift((usz)i);
@@ -210,10 +170,10 @@ fn void the_shipped_prop_yard_carries_its_props_and_they_settle() @test
 		assert(math::abs(mass - prop.mass) < prop.mass * 1e-5f, "\"%s\" weighs %g kg, authored %g", id, mass, prop.mass);
 	}
 	assert(cones == 12 && crates == 5 && blocks == 3 && scene.course.props.len() == 20, "the yard holds %d cones, %d crates and %d blocks", cones, crates, blocks);
-	scene.run(SETTLE_SECONDS - 1.0f);
+	scene.step_for(SETTLE_SECONDS - 1.0f);
 	pose::Transform[] before = mem::talloc_array(pose::Transform, scene.course.props.len());
 	foreach (i, &prop : scene.course.props) before[i] = scene.placed((usz)i);
-	scene.run(1.0f);
+	scene.step_for(1.0f);
 	float worst = 0.0f;
 	foreach (i, &prop : scene.course.props)
 	{
@@ -236,7 +196,7 @@ fn void a_moving_target_pushes_a_prop() @test
 	Scene scene;
 	scene.fixture();
 	defer scene.close();
-	scene.run(KNOCK_SECONDS);
+	scene.step_for(KNOCK_SECONDS);
 	frame::Vec3 pushed = scene.placed(CRATE).position - scene.course.props[CRATE].transform.position;
 	io::printfn("the crate was pushed %g m north and %g m sideways after %g s; the cone moved %g m, the wedge %g m", pushed.z, pushed.x, KNOCK_SECONDS, scene.drift(CONE), scene.drift(WEDGE));
 	assert(pushed.z >= KNOCKED_DISTANCE, "the target pushed the crate %g m north, expected %g", pushed.z, KNOCKED_DISTANCE);
@@ -249,7 +209,7 @@ fn void a_target_that_does_not_collide_pushes_nothing() @test
 	Scene scene;
 	scene.quiet();
 	defer scene.close();
-	scene.run(KNOCK_SECONDS);
+	scene.step_for(KNOCK_SECONDS);
 	assert(scene.drift(CRATE) < SETTLED, "a target that does not collide moved the crate %g m", scene.drift(CRATE));
 }
 
@@ -262,17 +222,28 @@ fn void assert_authored(Scene* scene, String when)
 		BodyId body = scene.body((usz)i);
 		pose::Transform authored = prop.transform;
 		assert(physics::body_is_awake(body), "%s: the \"%s\" is asleep", when, prop.id.str());
-		assert(same_bits(scene.placed((usz)i), authored), "%s: the \"%s\" is not at its authored pose", when, prop.id.str());
+		assert(same_transform_bits(scene.placed((usz)i), authored), "%s: the \"%s\" is not at its authored pose", when, prop.id.str());
 		physics::Vec3 linear = physics::body_get_linear_velocity(body);
 		physics::Vec3 angular = physics::body_get_angular_velocity(body);
 		assert(linear.x == 0.0f && linear.y == 0.0f && linear.z == 0.0f && angular.x == 0.0f && angular.y == 0.0f && angular.z == 0.0f, "%s: the \"%s\" is moving", when, prop.id.str());
 		pose::Pose* recorded = &scene.sim.course.props[i].pose;
-		assert(same_bits(recorded.previous, authored) && same_bits(recorded.current, authored), "%s: the \"%s\" is not recorded at rest at its authored pose", when, prop.id.str());
-		assert(same_bits(
+		assert(same_transform_bits(recorded.previous, authored) && same_transform_bits(recorded.current, authored), "%s: the \"%s\" is not recorded at rest at its authored pose", when, prop.id.str());
+		assert(same_transform_bits(
 			recorded.between(0.0f),
 			authored
-		) && same_bits(recorded.between(0.5f), authored) && same_bits(recorded.between(1.0f), authored), "%s: the \"%s\" is not drawn at its authored pose at every alpha", when, prop.id.str());
+		) && same_transform_bits(
+			recorded.between(0.5f),
+			authored
+		) && same_transform_bits(recorded.between(1.0f), authored), "%s: the \"%s\" is not drawn at its authored pose at every alpha", when, prop.id.str());
 	}
+}
+
+// The cone is authored turned 37 degrees about the vertical, so a reset that put it back unturned is told from one
+// that put it back as authored.
+fn void assert_turned_authored(Scene* scene)
+{
+	float authored = angle_between(scene.course.props[CONE].transform.rotation, pose::IDENTITY.rotation);
+	assert(math::abs(authored - 37.0f * math::PI / 180.0f) < 1e-4f, "the cone is authored turned %g rad, expected 37 degrees", authored);
 }
 
 fn void a_reset_puts_every_prop_back_at_rest_and_awake() @test
@@ -281,16 +252,21 @@ fn void a_reset_puts_every_prop_back_at_rest_and_awake() @test
 	scene.fixture();
 	defer scene.close();
 	// The crate has been carried off by the target; the cone is thrown and spun and still in the air when it is reset.
-	scene.run(KNOCK_SECONDS - THROWN_STEPS / (float)scene.tuning.step_hz);
+	scene.step_for(KNOCK_SECONDS - THROWN_STEPS / (float)scene.tuning.step_hz);
 	throw_prop(scene.body(CONE), 1.0f);
 	for (int i = 0; i < THROWN_STEPS; i++) scene.sim.step(command::IDLE);
 	assert(scene.drift(CRATE) > 1.0f, "before the reset the crate is %g m from its authored place", scene.drift(CRATE));
 	assert(scene.drift(CONE) > 0.01f && scene.speed(CONE) > 1.0f, "before the reset the cone is in the air, %g m from its place at %g m/s", scene.drift(CONE), scene.speed(CONE));
+	assert_turned_authored(&scene);
+	float crate_was = scene.drift(CRATE);
+	float cone_was = scene.drift(CONE);
+	float cone_turned = angle_between(scene.placed(CONE).rotation, scene.course.props[CONE].transform.rotation);
+	assert(cone_turned > 0.05f, "before the reset the cone is turned only %g rad from its authored rotation", cone_turned);
 	scene.sim.reset_props();
-	io::printfn("reset: the crate was %g m and the cone %g m from their authored places", scene.drift(CRATE), scene.drift(CONE));
+	io::printfn("reset: the crate was %g m and the cone %g m and %g rad from their authored places", crate_was, cone_was, cone_turned);
 	assert_authored(&scene, "right after the reset");
 	// And it stays: stepped on, a reset prop rests where it was authored (the target has run on, away from it).
-	scene.run(1.0f);
+	scene.step_for(1.0f);
 	assert(scene.drift(CONE) < SETTLED && scene.drift(WEDGE) < SETTLED, "a prop reset in the air did not land where it was authored");
 	assert(scene.drift(CRATE) < SETTLED, "the crate, reset, is %g m from where it was authored after a second", scene.drift(CRATE));
 }
@@ -301,15 +277,17 @@ fn void a_reset_wakes_a_sleeping_prop_and_puts_it_back() @test
 	Scene scene;
 	scene.quiet();
 	defer scene.close();
-	scene.run(SETTLE_SECONDS);
+	scene.step_for(SETTLE_SECONDS);
 	BodyId body = scene.body(CONE);
 	assert(!physics::body_is_awake(body), "the cone, at rest for %g s, is awake", SETTLE_SECONDS);
 	pose::Transform authored = scene.course.props[CONE].transform;
-	physics::Transform away = {
-		.p = { authored.position.x, authored.position.y, authored.position.z + 3.0f },
-		.q = { .v = { authored.rotation.v[0], authored.rotation.v[1], authored.rotation.v[2] }, .s = authored.rotation.v[3] },
-	};
-	physics::body_set_transform(body, away.p, away.q);
+	assert_turned_authored(&scene);
+	// Moved 3 m and turned a quarter turn about the vertical, both away from the authored pose.
+	pose::Transform away = authored;
+	away.position.z += 3.0f;
+	away.rotation = { .v = { 0.0f, 0.7071068f, 0.0f, 0.7071068f } };
+	physics::Transform moved = solid::to_box3d(away);
+	physics::body_set_transform(body, moved.p, moved.q);
 	physics::body_set_awake(body, false);
 	assert(!physics::body_is_awake(body), "the cone woke when it was moved: this holds nothing of sleep");
 	assert(scene.drift(CONE) > 2.9f, "the cone was not moved");
@@ -323,7 +301,7 @@ fn void a_reset_wakes_a_sleeping_prop_where_it_stands() @test
 	Scene scene;
 	scene.quiet();
 	defer scene.close();
-	scene.run(SETTLE_SECONDS);
+	scene.step_for(SETTLE_SECONDS);
 	assert(!physics::body_is_awake(scene.body(WEDGE)), "the wedge, at rest for %g s, is awake", SETTLE_SECONDS);
 	scene.sim.reset_props();
 	assert_authored(&scene, "reset where it slept");
@@ -347,14 +325,14 @@ fn void a_thrown_spinning_prop_is_drawn_between_its_steps() @test
 		scene.sim.step(command::IDLE);
 		pose::Transform after = scene.placed(CONE);
 		pose::Pose* recorded = &scene.sim.course.props[CONE].pose;
-		assert(same_bits(recorded.previous, before), "step %d: the previous pose is not where the body was", i);
-		assert(same_bits(recorded.current, after), "step %d: the current pose is not where the body is", i);
+		assert(same_transform_bits(recorded.previous, before), "step %d: the previous pose is not where the body was", i);
+		assert(same_transform_bits(recorded.current, after), "step %d: the current pose is not where the body is", i);
 		// What the frame shows at each alpha, against the body's own transforms.
 		pose::Transform at_0 = recorded.between(0.0f);
 		pose::Transform at_half = recorded.between(0.5f);
 		pose::Transform at_1 = recorded.between(1.0f);
-		assert(same_bits(at_0, before), "step %d: alpha 0 does not draw the pose before the step", i);
-		assert(same_bits(at_1, after), "step %d: alpha 1 does not draw the pose after the step", i);
+		assert(same_transform_bits(at_0, before), "step %d: alpha 0 does not draw the pose before the step", i);
+		assert(same_transform_bits(at_1, after), "step %d: alpha 1 does not draw the pose after the step", i);
 		frame::Vec3 middle = (before.position + after.position) * 0.5f;
 		assert(position_gap(at_half.position, middle) < 1e-6f, "step %d: alpha 0.5 is %g m from the middle of the step", i, position_gap(at_half.position, middle));
 		// Half way round is the normalised mean of the two rotations for a step this short, and is neither end.
@@ -405,8 +383,8 @@ fn void every_prop_records_its_bodys_pose_each_step() @test
 		for (usz p = 0; p < 3; p++)
 		{
 			pose::Pose* recorded = &scene.sim.course.props[(sz)p].pose;
-			assert(same_bits(recorded.previous, before[p]) && same_bits(recorded.current, scene.placed(p)), "step %d: prop %d's records are not its body's", i, p);
-			if (!same_bits(before[p], scene.placed(p))) moved++;
+			assert(same_transform_bits(recorded.previous, before[p]) && same_transform_bits(recorded.current, scene.placed(p)), "step %d: prop %d's records are not its body's", i, p);
+			if (!same_transform_bits(before[p], scene.placed(p))) moved++;
 		}
 	}
 	assert(moved > 100, "the props moved in %d records, which holds little", moved);
@@ -430,8 +408,8 @@ fn void two_simulations_stepped_alike_agree_on_their_props() @test
 	}
 	for (sz p = 0; p < 3; p++)
 	{
-		assert(same_bits(a.sim.course.props[p].pose.current, b.sim.course.props[p].pose.current), "prop %d ended in two places", p);
-		assert(same_bits(a.sim.course.props[p].pose.previous, b.sim.course.props[p].pose.previous), "prop %d was recorded in two places", p);
+		assert(same_transform_bits(a.sim.course.props[p].pose.current, b.sim.course.props[p].pose.current), "prop %d ended in two places", p);
+		assert(same_transform_bits(a.sim.course.props[p].pose.previous, b.sim.course.props[p].pose.previous), "prop %d was recorded in two places", p);
 	}
 	assert(a.drift(CRATE) > 1.0f, "the crate was pushed, or the agreement holds nothing");
 }
