@@ -26,6 +26,16 @@ pub own struct Stage {
 // The furthest an allocator may start an array past the end of the one before.
 let ALIGN_MOST = 64
 
+// The cap of an arena that holds what the formulas below count for, `bytes` at most. Each formula bounds what its
+// build takes, and the tests hold the real vehicle, the real course and heavier made ones to it in an arena capped
+// at the formula itself, so a change that outgrows a formula fails there first. The program's arena has a quarter
+// more because its cap only reserves address space and costs nothing until touched, and because a use at the
+// formula then stands at the 80 percent where the exit memory report starts to flag an arena as near its cap, not
+// past it.
+pub fn room_for(bytes: int) -> int {
+    return bytes + (bytes / 4)
+}
+
 // The bytes Stage.build takes from its scratch allocator for `vehicle` and `course`: the vertices before they go to
 // the GPU.
 pub fn build_bytes(vehicle: *assembly::Assembly, course: *course::Course) -> int {

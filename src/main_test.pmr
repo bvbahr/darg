@@ -389,18 +389,21 @@ let CAR_SHARE_MOST  = 0.15
         wheels  = Array[assembly::RoadWheel].with_cap(&mut setup, 0),
     )
     let own renderer = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
-    let kept_bytes  = stage::kept_bytes(&vehicle, &world.course) + stage::kept_bytes(&nothing, &world.course)
-    let build_bytes = stage::build_bytes(&vehicle, &world.course) + stage::build_bytes(&nothing, &world.course)
-    let mut stage_arena = #alloc mem::Arena.create(kept_bytes, name = "stages")
-    let mut mesh_arena  = #alloc mem::Arena.create(build_bytes, name = "meshes")
+    // Each stage in arenas that fail at its own formulas' bytes, which the program's carry room_for over, so one
+    // stage's overrun is not hidden by the other's spare.
+    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(&vehicle, &world.course), name = "stage")
+    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(&vehicle, &world.course), name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
         #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &vehicle, made.fittings, &world.course)
     }
-    let own bare = {
-        let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &nothing, made.fittings, &world.course)
+    let mut bare_arena = #alloc mem::Arena.create(stage::kept_bytes(&nothing, &world.course), name = "bare stage")
+    let mut bare_mesh  = #alloc mem::Arena.create(stage::build_bytes(&nothing, &world.course), name = "bare meshes")
+    let own bare       = {
+        let mut bare_kept = mut bare_arena.allocator()
+        let mut meshes    = mut bare_mesh.allocator()
+        #alloc stage::Stage.build(&mut bare_kept, &mut meshes, content.scene, &nothing, made.fittings, &world.course)
     }
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(&vehicle, &world.course))
     let poses = {
