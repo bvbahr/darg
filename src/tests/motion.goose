@@ -414,7 +414,8 @@ enum Sweep { Running, Peaked, Locked, TimedOut }
 fn sweep_state(series: f32[:], step: f32, hold: f32, at_lock: bool, limit: f32) -> Sweep {
     if series.len > 0 && peak(series, step, hold).counts { return Sweep.Peaked; }
     if at_lock { return Sweep.Locked; }
-    if (series.len - 1) * step >= limit - 1.0e-4 { return Sweep.TimedOut; }
+    // Each value is a completed step, so the series has run `len` steps, not `len - 1`.
+    if series.len * step >= limit - 1.0e-4 { return Sweep.TimedOut; }
     return Sweep.Running;
 }
 

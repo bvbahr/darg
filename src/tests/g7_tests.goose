@@ -211,8 +211,8 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     harness::check(str("G7: nothing blows up, ", label), motion::all_finite(trace[..]));
     harness::check(str("G7: the run lasts ", AFTER_EXIT, " s past the rear axle's exit, ", label), finished >= 0);
     guard front_in >= 0 && rear_out >= 0 && finished >= 0 else { return; }
-    // DESIGN holds the speed on the approach; on the patch the throttle cannot hold a car sliding on ice, so the crossing's
-    // own figure is recorded, not bounded.
+    // DESIGN holds the speed on the approach; on the ice the throttle cannot hold a car that slides, so the crossing's own
+    // figure is recorded there, and the wet stripe's recovery is held below.
     harness::within(str("G7: the speed held on the approach, ", label, ", share off"), motion::speed_error(trace[..], speed, 0.0, trace[front_in].time), 0.0, motion::HELD_SPEED_TOLERANCE);
     harness::measure(str("G7: the speed's share off over the whole crossing, ", label), motion::speed_error(trace[..], speed, 0.0, trace[finished].time));
     let enters = trace[front_in].time;
@@ -227,6 +227,10 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     let windows = enters >= BEFORE_ENTRY && after_at < filtered.len && return_to < filtered.len;
     harness::check(str("G7: the run holds the second before the patch, 0.3 s after entering it and the second after leaving it, ", label), windows);
     guard windows else { return; }
+    if crossing.wet {
+        harness::within(str("G7: the speed held through the recovery, ", label, ", share off"),
+                        motion::speed_error(trace[..], speed, 0.0, trace[rear_out + (RETURN_WITHIN / dt + 0.5) as i64].time), 0.0, motion::HELD_SPEED_TOLERANCE);
+    }
     let before_patch = sweep::mean_abs(filtered[..], trace[..], enters - BEFORE_ENTRY, enters);
     let after = abs(filtered[after_at]);
     harness::measure(str("G7: the lateral acceleration before the patch, ", label, ", m/s^2"), before_patch);
@@ -234,7 +238,7 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
     harness::within(str("G7: the lateral acceleration falls under the patch's limit in time, ", label, ", share of its mu g"),
                     after / patch_grip, 0.0, DROP_TO);
     var back: f32 = 0.0;
-    for i in (RETURN_WITHIN / dt + 0.5) as i64 {
+    for i in (RETURN_WITHIN / dt + 0.5) as i64 + 1 {
         back = max(back, abs(filtered[rear_out - 1 + i]));
     }
     harness::measure(str("G7: the most lateral acceleration within 1 s of the rear axle's exit, ", label, ", share of before"), back / before_patch);

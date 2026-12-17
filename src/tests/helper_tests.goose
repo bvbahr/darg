@@ -196,6 +196,12 @@ fn smooths_and_finds_peaks() {
     harness::check("helpers: a sweep still rising runs on", motion::sweep_state(sweep[..3], 1.0, 2.0, false, 60.0) == motion::Sweep.Running);
     harness::check("helpers: a sweep at the lock without a peak ends there", motion::sweep_state(sweep[..3], 1.0, 2.0, true, 60.0) == motion::Sweep.Locked);
     harness::check("helpers: a sweep at the limit without a peak times out", motion::sweep_state(sweep[..3], 1.0, 2.0, false, 2.0) == motion::Sweep.TimedOut);
+    // The limit counts every completed step: a series of four values has run four seconds, and its confirmation, were it
+    // to come a step later, would be after a limit of four.
+    let rising: f32[4] = [1.0, 2.0, 3.0, 4.0];
+    harness::check("helpers: a series that has run 4 s times out at a limit of 4 s", motion::sweep_state(rising, 1.0, 2.0, false, 4.0) == motion::Sweep.TimedOut);
+    harness::check("helpers: a series one step short of the limit runs on", motion::sweep_state(rising[..3], 1.0, 2.0, false, 4.0) == motion::Sweep.Running);
+    harness::check("helpers: a peak confirmed on the step the limit falls is still the peak", motion::sweep_state(sweep, 1.0, 2.0, false, 6.0) == motion::Sweep.Peaked);
     // The plateau starts at 0.98 of the peak, and the progression is the slip at 0.9 of it over the slip at it.
     let lateral: f32[6] = [1.0, 4.0, 4.6, 4.95, 5.0, 4.9];
     let slip:    f32[6] = [0.5, 1.0, 1.5, 2.0, 2.5, 2.6];

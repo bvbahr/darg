@@ -38,10 +38,12 @@ fn sweeps(r: rig::Rig, kmh: f32) {
     harness::measure(str("G10: the peak lateral acceleration on ", name, ", m/s^2"), ramp.peak.value);
     harness::measure(str("G10: the seconds to the peak on ", name), sweep::time_of(ramp, ramp.peak.index));
     harness::measure(str("G10: the seconds to the plateau on ", name), sweep::time_of(ramp, ramp.plateau));
-    let past = (ramp.lateral.len - 1 - ramp.peak.index) * ramp.step;
-    harness::within(str("G10: the sweep ends 2 s past its peak, on its sample, on ", name, ", s"), past, sweep::HOLD, sweep::HOLD + ramp.step);
     harness::check(str("G10: the front slip, rear slip and side-slip are filtered a step each, on ", name),
                    ramp.slip.len == ramp.lateral.len && ramp.rear_slip.len == ramp.lateral.len && ramp.sideslip.len == ramp.lateral.len);
+    guard ramp.slip.len == ramp.lateral.len && ramp.rear_slip.len == ramp.lateral.len && ramp.sideslip.len == ramp.lateral.len else { return; }
+    let past = ramp.lateral.len - 1 - ramp.peak.index;
+    harness::check(str("G10: the sweep ends exactly ", (sweep::HOLD / ramp.step + 0.5) as i64, " steps (2 s) past its peak on ", name, ": ", past),
+                   past == (sweep::HOLD / ramp.step + 0.5) as i64);
     harness::within(str("G10: the speed held over the sweep on ", name, ", share off"), ramp.speed_error, 0.0, motion::HELD_SPEED_TOLERANCE);
     harness::measure(str("G10: the plateau's rear slip on ", name, ", degrees"), motion::degrees(abs(ramp.rear_slip[ramp.plateau])));
     harness::measure(str("G10: the plateau's side-slip on ", name, ", degrees"), motion::degrees(abs(ramp.sideslip[ramp.plateau])));

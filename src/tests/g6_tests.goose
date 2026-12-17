@@ -151,6 +151,13 @@ fn locked_deceleration(r: rig::Rig, surface: Surface, speed: f32, label: const u
         }
     }
     guard from >= 0 && to > from else { harness::check(str("G6: ", label, " has a window of locked deceleration"), false); return; }
+    // Every wheel locked on every sample of the window, or the check would be of saturated braking and not of locked.
+    let forward = motion::forward_spins(trace[0]);
+    var locked = true;
+    for i in from..to + 1 {
+        for w in rig::CORNERS { locked = locked && motion::tread_share(r, stopped[i], w, forward[w]) < motion::LOCKED_SHARE; }
+    }
+    harness::check(str("G6: every wheel is locked through the window of locked deceleration, ", label), locked);
     let measured = (motion::ground_speed(stopped[from]) - motion::ground_speed(stopped[to])) / (stopped[to].time - stopped[from].time);
     let mu = theory::tyre(r).friction * fixtures::material_friction(surface.material);
     let predicted = mu * GRAVITY + drag / counted / rig::total_mass(r);
