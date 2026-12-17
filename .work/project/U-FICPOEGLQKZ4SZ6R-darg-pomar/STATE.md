@@ -95,3 +95,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged world-arenas (#81) and closed it; cornering-shares and jump-toes r2 in astra review; stage-arenas #84 in CI
 - 2026-12-17 drive: cornering-shares and rig-slip through astra round 2, PRs #85 and #86 opening; mass-readback (U-54MMDXQAS62FEXBX) started
 - 2026-12-17 drive: stage-arenas merged (#84) and closed
+- 2026-12-17 drive: owner adopted two process changes, reviewed by astra: AGENTS.md asks a disproof and a caught mutation for every measured bound; D-EJZGPXMD3JEAOWHY batches ready PRs behind one CI run on their combined tree
