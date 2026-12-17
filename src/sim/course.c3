@@ -50,10 +50,11 @@ const long MAX_REPEAT = 200;
 // The fastest anything on the course is scripted or started: twice road speed.
 const float MAX_SPEED = 60.0f;
 // What a prop weighs, given as a mass or a density: from a handful of grams to a car.
-const float MIN_PROP_MASS = 0.05f;
-const float MAX_PROP_MASS = 5000.0f;
-const float MIN_PROP_DENSITY = 10.0f;
-const float MAX_PROP_DENSITY = 20000.0f;
+// Doubles, as a weight is held against them as written: 0.05 as a float is a hair above 0.05.
+const double MIN_PROP_MASS = 0.05;
+const double MAX_PROP_MASS = 5000.0;
+const double MIN_PROP_DENSITY = 10.0;
+const double MAX_PROP_DENSITY = 20000.0;
 // No two points of a profile's outline are closer than this. Paving welds vertices a tenth of a millimetre apart, so
 // two points that close would merge into one and fold an edge; a millimetre is ten times that, and far below any
 // edge worth modelling beside the 5 mm slop.
