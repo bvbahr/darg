@@ -520,19 +520,25 @@ pub #alloc fn attach(body: box3d::BodyId, wheel: Wheel, way: vecmath::Vec3) {
 // which one step of the world (WHEEL_SPEED over the step rate) makes a different crossing each time. It panics if the
 // wheel never gets PASSED beyond the seam or has no stretch to settle on.
 pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, phase: f32, allocator: *mut mem::Allocator) -> Rolled {
-    return #alloc cross(mut world, seam, wheel, APPROACH + phase, none, mut allocator)
+    return #alloc cross(mut world, seam, wheel, APPROACH + phase, none, FELT, mut allocator)
 }
 
 // Rolls a wheel-sized `wheel` across `seam`, whose slab is too narrow to settle on (rollable), from APPROACH before
 // it as `roll` does, over the slabs beyond (lead_in), and reports how far its height strays from `baseline` within
 // FELT of the seam: the settled height rolled on its seamless course, as the 5 m before the seam are not one slab.
 pub #alloc fn roll_from(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, baseline: f32, allocator: *mut mem::Allocator) -> Rolled {
-    return #alloc cross(mut world, seam, wheel, APPROACH, some(baseline), mut allocator)
+    return #alloc cross(mut world, seam, wheel, APPROACH, some(baseline), FELT, mut allocator)
+}
+
+// Rolls `wheel` as `roll` does, but reports how far it strays within `felt` of the seam, not FELT: a wheel that leaves a
+// step lands a metre past it or later, which FELT cuts short.
+pub #alloc fn roll_felt(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, phase: f32, felt: f32, allocator: *mut mem::Allocator) -> Rolled {
+    return #alloc cross(mut world, seam, wheel, APPROACH + phase, none, felt, mut allocator)
 }
 
 // Rolls `wheel` across `seam` from `from` before it. The height it strays from is `given`, or else the mean of its
-// height between BASELINE_FROM and BASELINE_TO before the seam.
-#alloc fn cross(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, from: f32, given: ?f32, allocator: *mut mem::Allocator) -> Rolled {
+// height between BASELINE_FROM and BASELINE_TO before the seam, and it strays within `felt` of the seam.
+#alloc fn cross(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, from: f32, given: ?f32, felt: f32, allocator: *mut mem::Allocator) -> Rolled {
     let way   = point_on(seam, seam.direction, 0.0) - point_on(seam, 0.0, 0.0)
     let start = point_on(seam, seam.at - (seam.direction * from), seam.top + WHEEL_RADIUS + DROP)
     let mut def = #unsafe box3d::default_body_def()
@@ -559,17 +565,69 @@ pub #alloc fn roll_from(world: *mut course_world::CourseWorld, seam: Seam, wheel
             set counted  = counted + 1
             set baseline = sum / f32(counted)
         }
-        if (distance >= -FELT) and (distance <= FELT) {
+        if (distance >= -felt) and (distance <= felt) {
             set strayed = max(strayed, abs(position.y - baseline))
         }
         if abs(distance) <= LOGGED {
             mut seen.push(mut allocator, Sample(distance = distance, height = position.y, climb = (#unsafe box3d::body_get_linear_velocity(body)).y))
         }
-        if distance > PASSED {
+        if distance > max(PASSED, felt) {
             break
         }
     }
     assert((given != none) or (counted > 0))
-    assert(furthest > PASSED)
+    assert(furthest > max(PASSED, felt))
     return Rolled(baseline = baseline, displacement = strayed, samples = seen)
+}
+
+// ---- the flight ----------------------------------------------------------------------------------------------------
+
+// How a wheel-sized sphere flies off a ramp: where it is and how fast it climbs as it passes the ramp's crest, the
+// highest it goes, and where it lands.
+pub struct Flight {
+    pub launch_height: f32,
+    pub launch_climb:  f32,   // vertical velocity, m/s
+    pub apex:          f32,
+    pub landing:       f32,   // z, where a step stops its fall
+}
+
+// The least a wheel's vertical velocity may change in one step for the step to be a landing, in m/s: gravity changes it
+// by 0.16 m/s in a step at 60 Hz, a landing by more than a metre a second.
+let LANDED: f32 = 1.0
+
+// Rolls a sphere along +z at `speed` from (`x`, `top` + its radius, `from`), where `top` is the height of the ground
+// under it, over a ramp whose crest is at `crest`, and reports its flight there. It panics if it does not land in
+// ROLL_SECONDS.
+pub #alloc fn fly(world: *mut course_world::CourseWorld, x: f32, top: f32, from: f32, crest: f32, speed: f32) -> Flight {
+    let way = vecmath::Vec3(0.0, 0.0, 1.0)
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type        = box3d::BODY_DYNAMIC
+    set def.position         = vecmath::Vec3(x, top + WHEEL_RADIUS + DROP, from)
+    set def.linear_velocity  = way * speed
+    set def.angular_velocity = vecmath::cross(vecmath::Vec3(0.0, 1.0, 0.0), way) * (speed / WHEEL_RADIUS)
+    let body                 = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    #alloc attach(body, Wheel.Ball, way)
+    let mut flight     = Flight(launch_height = 0.0, launch_climb = 0.0, apex = 0.0, landing = 0.0)
+    let mut launched   = false
+    let mut climb: f32 = 0.0
+    let steps = int(2.0 * ROLL_SECONDS / physics_world::period(&world.physics))
+    for _ in 0..steps {
+        #alloc course_world::step(mut world)
+        let position = #unsafe box3d::body_get_position(body)
+        let now      = (#unsafe box3d::body_get_linear_velocity(body)).y
+        if not launched and (position.z >= crest) {
+            set launched             = true
+            set flight.launch_height = position.y
+            set flight.launch_climb  = now
+        }
+        if launched {
+            set flight.apex = max(flight.apex, position.y)
+            if (now - climb) > LANDED {
+                set flight.landing = position.z
+                return flight
+            }
+        }
+        set climb = now
+    }
+    panic("a sphere rolled over the ramp did not land")
 }

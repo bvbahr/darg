@@ -61,8 +61,13 @@ pub enum Shape {
 }
 
 // A static, collidable, drawn body. `rotation_deg` is pitch, yaw and roll about x, y and z, applied roll first.
-// `paved` says a wheel crosses from it onto the slabs it meets without a seam, which a box at a drivable height
-// that is not turned is anyway: it asks it of a box that is higher, or a ramp (sim/paving).
+// `paved` (a key of an element, false when left out) says a wheel crosses from it onto the slabs it meets without a
+// seam: it is built as one mesh with them (sim/paving). A box not turned at a drivable height is paved with its
+// neighbours anyway; the key asks it of a box that is higher, or of a ramp: a profile of four points that rises along
+// z, or a hull of its eight corners, not turned, over a flat bottom with upright ends. It must meet another slab edge to
+// edge along a wheel's width or more, level with the slab where they meet, and ramps that meet each other must rise
+// alike. A mark that cannot be kept (a shape of another kind, a turned one, one with nothing to meet) is refused when
+// the course is built, naming the element and the key.
 pub struct Element {
     pub id:           Str,
     pub origin:       Origin,

@@ -20,5 +20,7 @@ The policy: an element marked "paved": true in the content is paved at any heigh
 Paving every ramp whose toe meets a flat slab would pull about 40 other crossings (hills, humps, ledges) into the mesh, which is out of the jumps' scope. The table is marked too: the table-to-downramp boundary is 5.5 m from the landing's toe, under the 9.233 m lead, and would be a new mesh-to-box boundary.
 
 ## Consequences
-- A marked shape that finds no slab to weld to is built apart without a word; a test names the four shipped ones.
-- The jumps collide as mesh triangles, so their crests differ from the hulls' by a few mm in launch.
+- A marked shape that cannot be paved (turned, not a box or a ramp, or meeting no slab of its height along a wheel's width) is refused when the course is built, naming the element and the key; a test checks each refusal. A test checks that the shipped course marks four elements and paves each, not which four.
+- Ramps that meet each other along an edge or at a corner must rise alike: the build refuses a pair whose laid heights differ there, naming both.
+- The jumps collide as mesh triangles, so a ball's crest differs from the hulls' by 8 to 29 mm, its apex by 10 to 29 mm; a regression test pins the launch and landing of each kicker.
+- The mesh's perimeter is a wall or a 20 mm step down to the dirt base, the step the approaches and landings had as boxes, 8 m from the toes' centreline, under the 9.233 m lead. A wheel rolled off it lands 5.0 mm higher than off the box, as it does anywhere on a mesh (L-SJEBDN3QFM4VTTGN), and the curb itself adds at most 0.35 mm to its stray.

@@ -289,12 +289,25 @@ pub fn crest(line: Line) -> bool {
 fn reaching(course: course::Course, crossing: Crossing, direction: f32, lead: f32, allocator: *mut mem::Allocator) -> course::Course {
     let ends = [crossing.at - (direction * (lead + MARGIN)), crossing.at + (direction * (LANDS_WITHIN + MARGIN))]
     let side = 1 - crossing.axis
+    let mut wanted = Array[bool].with_len(mut allocator, course.elements.len())
+    for i, element in course.elements {
+        let points    = probes::placed_points(element, mut allocator)
+        let under = (least_along(points, side) <= crossing.across) and (greatest_along(points, side) >= crossing.across)
+        let reach     = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
+        set wanted[i] = under and reach
+    }
+    // a shape the course marks paved is built with the slabs it is paved with, or the world refuses it: they are kept
+    // whole, beyond the line's reach, as the course has them
+    for region in paving::regions_of(&course, mut allocator) {
+        if region.elements.contains_where({ i => wanted[i] and course.elements[i].paved }) {
+            for i in region.elements {
+                set wanted[i] = true
+            }
+        }
+    }
     let mut kept = Array[course::Element].with_cap(mut allocator, 16)
-    for element in course.elements {
-        let points = probes::placed_points(element, mut allocator)
-        let on = (least_along(points, side) <= crossing.across) and (greatest_along(points, side) >= crossing.across)
-        let reach  = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
-        if on and reach {
+    for i, element in course.elements {
+        if wanted[i] {
             mut kept.push(mut allocator, element)
         }
     }

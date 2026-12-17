@@ -380,7 +380,7 @@ struct Splayed {
     let mut allocator = mut arena.allocator()
     let course = course_of(&mut allocator, [
         course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
-        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 0.0, 4.0, 1.0, paved = true),
+        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 16.0, 0.0, 4.0, 1.0, paved = true),
     ])
     let regions = regions_of(&course, &mut allocator)
     assert(regions.len() == 1)
@@ -400,7 +400,96 @@ struct Splayed {
     let mut allocator = mut arena.allocator()
     let course = course_of(&mut allocator, [
         course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
-        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 0.0, 4.0, 1.0, paved = false),
+        course_fixture::kicker(&mut allocator, "kicker", "asphalt", 0.0, 16.0, 0.0, 4.0, 1.0, paved = false),
     ])
     assert(regions_of(&course, &mut allocator).len() == 0)
+}
+
+// A ramp is recognised whichever of its eight corners its hull lists first: the corner a hull starts from is no part of
+// what a ramp is.
+#alloc fn test_a_ramp_is_paved_whichever_corner_its_hull_lists_first() {
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for first in 0..8 {
+        let course = course_of(&mut allocator, [
+            course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+            course_fixture::ramp_hull(&mut allocator, "kicker", "asphalt", 0.0, 0.0, 4.0, 1.0, first),
+        ])
+        let regions = regions_of(&course, &mut allocator)
+        assert(regions.len() == 1, "a ramp listed from corner ${first} is paved")
+        marked_all_paved(&course, regions.slice(0, regions.len()), &mut allocator) orelse err { panic("${err}") }
+        let made = Triangles.of(&course, &regions[0], &mut allocator)              orelse err { panic("${err}") }
+        assert(has_point(made, 1, vecmath::Vec3(8.0, 1.0, 0.0)), "a ramp listed from corner ${first} is as high as it rises")
+    }
+}
+
+// Two ramps side by side off one approach share the edge between them, which has one height at a point of the mesh:
+// ramps that rise alike are paved, and ramps that rise by different amounts are refused naming both, whichever order
+// the course lists them in.
+#alloc fn test_ramps_side_by_side_rise_alike_or_are_refused_in_any_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let alike = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        course_fixture::kicker(&mut allocator, "west", "asphalt", -4.0, 8.0, 0.0, 4.0, 1.0, paved = true),
+        course_fixture::kicker(&mut allocator, "east", "asphalt", 4.0, 8.0, 0.0, 4.0, 1.0, paved = true),
+    ])
+    let paved = regions_of(&alike, &mut allocator)
+    assert(paved.len() == 1)
+    assert(paved[0].elements.len() == 3)
+    let _ = Triangles.of(&alike, &paved[0], &mut allocator) orelse err { panic("${err}") }
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0]]
+    for order in orders {
+        let slabs = [
+            course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+            course_fixture::kicker(&mut allocator, "low", "asphalt", -4.0, 8.0, 0.0, 4.0, 1.0, paved = true),
+            course_fixture::kicker(&mut allocator, "high", "asphalt", 4.0, 8.0, 0.0, 4.0, 1.5, paved = true),
+        ]
+        let course  = course_of(&mut allocator, [slabs[order[0]], slabs[order[1]], slabs[order[2]]])
+        let regions = regions_of(&course, &mut allocator)
+        assert(regions.len() == 1)
+        assert(regions[0].elements.len() == 3, "the ramps are paved with the approach")
+        let said = refusal(&mut allocator, &course, &regions[0])
+        assert(said.contains("\"low\"") and said.contains("\"high\""), said)
+        assert(said.contains("share"), said)
+    }
+}
+
+// A mark that is not kept is refused, naming the element and the key: a ramp with no slab to rise from, a hull that is no
+// ramp, and a box turned; each unmarked is a shape of its own as before.
+#alloc fn test_a_paved_mark_that_is_not_kept_is_refused_naming_the_element() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let alone = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        course_fixture::kicker(&mut allocator, "far_kicker", "asphalt", 0.0, 16.0, 40.0, 4.0, 1.0, paved = true),
+    ])
+    let said = unkept(&mut allocator, &alone)
+    assert(said.contains("\"far_kicker\"") and said.contains("\"paved\": true") and said.contains("meets no other slab"), said)
+    let wedge = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        marked(&mut allocator, "wedge", "{ \"kind\": \"hull\", \"points\": [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]] }", ""),
+    ])
+    let hull = unkept(&mut allocator, &wedge)
+    assert(hull.contains("\"wedge\"") and hull.contains("neither a box nor a ramp"), hull)
+    let turned = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "approach", "asphalt", 0.0, -9.0, 8.0, 5.0),
+        marked(&mut allocator, "tilted", "{ \"kind\": \"box\", \"half_extents\": [8.0, 0.5, 5.0] }", ", \"rotation_deg\": [0.0, 90.0, 0.0]"),
+    ])
+    let box = unkept(&mut allocator, &turned)
+    assert(box.contains("\"tilted\"") and box.contains("is turned"), box)
+}
+
+// An element of `shape` the course marks paved, at the origin.
+fn marked(allocator: *mut mem::Allocator, id: Str, shape: Str, more: Str) -> Str {
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"asphalt\", \"shape\": ${shape}, \"position\": [0.0, 0.0, 0.0]${more}, \"paved\": true }")
+}
+
+// What `course` says of its marks, which it is refused for.
+fn unkept(allocator: *mut mem::Allocator, course: *course::Course) -> Str {
+    let regions = regions_of(course, mut allocator)
+    marked_all_paved(course, regions.slice(0, regions.len()), mut allocator) orelse err {
+        return fmt(mut allocator, "${err}")
+    }
+    panic("every mark was kept")
 }

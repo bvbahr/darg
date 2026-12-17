@@ -440,3 +440,315 @@ fn without(allocator: *mut mem::Allocator, course: course::Course, left: int) ->
     set cut.elements = kept
     return cut
 }
+
+// ---- the perimeter of the jumps' meshes ----------------------------------------------------------------------------
+
+// `course` with no element marked paved: the jumps as they were, each approach, kicker, table, downramp and landing a
+// shape of its own.
+fn unmarked(allocator: *mut mem::Allocator, course: course::Course) -> course::Course {
+    let mut loose = course
+    set loose.elements = course.elements.iter().map_into_array(mut allocator, { element =>
+        let mut apart = element
+        set apart.paved = false
+        apart
+    })
+    return loose
+}
+
+// The element named `id`.
+fn element_named(course: course::Course, id: Str) -> int {
+    for i, element in course.elements {
+        if element.id == id {
+            return i
+        }
+    }
+    panic("the course has no element ${id}")
+}
+
+// The regions of `course` that hold a shape the course marks paved: the jumps' meshes.
+fn marked_regions(allocator: *mut mem::Allocator, course: *course::Course) -> Array[paving::Region] {
+    let all = paving::regions_of(course, mut allocator)
+    return all.iter().filter_into_array(mut allocator, { region =>
+        region.elements.contains_where({ i => course.elements[i].paved })
+    })
+}
+
+// Every shape a jump's mesh is beside is the course's base, the dirt the whole course stands on, and nothing else: its
+// outline meets nothing but the base, and the stage's own walls are too far to reach.
+#alloc fn test_the_jumps_meshes_are_beside_the_base_and_nothing_else() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course  = shipped(&mut allocator)
+    let regions = marked_regions(&mut allocator, &course)
+    assert(regions.len() == 3)
+    for region in regions {
+        for slab in region.elements {
+            let plan = paving::Plan.of(course.elements[slab]) orelse panic("a slab of a jump is a box or a ramp")
+            for i, other in course.elements {
+                if region.elements.contains(i) {
+                    continue
+                }
+                let points = probes::placed_points(other, &mut allocator)
+                let least  = points.iter().fold(points[0], { found, point =>
+                    vecmath::Vec3(min(found.x, point.x), 0.0, min(found.z, point.z))
+                })
+                let most = points.iter().fold(points[0], { found, point =>
+                    vecmath::Vec3(max(found.x, point.x), 0.0, max(found.z, point.z))
+                })
+                let beside = (least.x <= (plan.max[0] + 0.001)) and (most.x >= (plan.min[0] - 0.001)) and (least.z <= (plan.max[1] + 0.001)) and (most.z >= (plan.min[1] - 0.001))
+                assert(not beside or other.id == "base", "${course.elements[slab].id} is beside ${other.id}")
+            }
+        }
+    }
+}
+
+// How much more a curb may add to a wheel's stray when it is paved than when it is a box's edge, in metres, once the
+// wheel's higher ride on a mesh is taken out: the 3 mm of DESIGN's seam bound, the yardstick the course's own
+// crossings are held to (crossings_test FELT_WITHIN). It is 0.35 mm as measured.
+let EDGE_WITHIN = 0.003
+
+// How much higher a wheel rolls on a mesh than on a box, and how far a measure of it may be from that, in metres: the
+// 5.1 mm L-SJEBDN3QFM4VTTGN found, held to a millimetre.
+let RIDES_HIGHER = 0.0051
+let RIDES_WITHIN = 0.001
+
+// How much further back from a curb than a seam a wheel is put down, in metres: a lane is 16 m wide, so a wheel put down
+// 14 m from its side is at its settled height there, as the baseline taken 5 to 7 m before the edge needs, on a mesh
+// as on a box (put down 9 m before, the first of the drop's rebound is still in it).
+let RUN_BACK: f32 = 5.0
+
+// How far past a curb a wheel is watched, in metres: it falls the curb's 20 mm in 64 ms, 0.9 m at 14 m/s, so the
+// metre a seam is watched for (probes::FELT) ends as it lands, and what it reads depends on the step it ends on.
+let CURB_FELT: f32 = 4.0
+
+// A step of the course's base to the top of a slab, in metres, up to which an edge is a curb a wheel may go over: the
+// height paving drives over (paving::DRIVABLE).
+let CURB = paving::DRIVABLE
+
+// Each open stretch of the outline of each of the jumps' meshes, told as a wall or a curb a wheel may roll over, how
+// far it is from the nearest toe or crest of a jump (the middle of a ramp's end, where a wheel on the line meets it),
+// and, for a curb, rolled over from the slab to the base as a wheel-sized sphere at 14 m/s, once as the jumps were
+// (each a shape of its own) and once paved. A wheel rides RIDES_HIGHER higher on the mesh in every case, so its fall
+// off the curb is that much longer; the curb is as it was if, that taken out, the paved stray is within EDGE_WITHIN of
+// the box's, at every phase of the steps.
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc curbs_are_as_they_were(&mut allocator, rate)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL)
+}
+
+#alloc fn curbs_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
+    let course  = shipped(mut allocator)
+    let before  = unmarked(mut allocator, course)
+    let base    = element_named(course, "base")
+    let ground  = (paving::Plan.of(course.elements[base]) orelse panic("the base is a box")).top
+    let regions = marked_regions(mut allocator, &course)
+    let toes    = toes_of(mut allocator, course)
+    let mut curbs      = 0
+    let mut worst: f32 = 0.0
+    for region in regions {
+        let found = paving::perimeter(&course, &region, mut allocator) orelse err { panic("${err}") }
+        for edge in found {
+            let steps = [edge.near_top - ground, edge.far_top - ground]
+            let curb  = (steps[0] <= CURB) and (steps[1] <= CURB)
+            let reach = distance_from(edge, toes)
+            println("${course.elements[edge.slab].id} ${if curb then "curb" else "wall"} (${edge.near[0]}, ${edge.near[1]}) to (${edge.far[0]}, ${edge.far[1]}), ${steps[0] * 1000.0} to ${steps[1] * 1000.0} mm over the base, ${reach} m from the nearest toe or crest")
+            if not curb {
+                continue
+            }
+            set curbs += 1
+            for spot in spots_of(edge, toes) {
+                let seam = curb_seam(edge, base, spot)
+                let mut stray_before: f32 = 0.0
+                let mut stray_after: f32  = 0.0
+                let mut ride_least: f32   = 1.0
+                let mut ride_most: f32    = -1.0
+                let mut added: f32        = 0.0
+                for quarter in 0..4 {
+                    let phase        = RUN_BACK + ((f32(quarter) / 4.0) * (probes::WHEEL_SPEED / f32(rate.step_hz)))
+                    let loose        = #alloc rolled_off(mut allocator, before, seam, phase, rate)
+                    let paved        = #alloc rolled_off(mut allocator, course, seam, phase, rate)
+                    set stray_before = max(stray_before, loose.displacement)
+                    set stray_after  = max(stray_after, paved.displacement)
+                    // the wheel rides 5.1 mm higher on a mesh than on a box (L-SJEBDN3QFM4VTTGN), so it drops that
+                    // much further off a curb of the mesh: what the curb itself adds is the stray less that
+                    let rides      = paved.baseline - loose.baseline
+                    set ride_least = min(ride_least, rides)
+                    set ride_most  = max(ride_most, rides)
+                    set added      = max(added, abs((paved.displacement - loose.displacement) - rides))
+                }
+                println("    rolled at ${spot}: stray ${stray_before * 1000.0} mm before, ${stray_after * 1000.0} mm after; it rides ${ride_least * 1000.0} to ${ride_most * 1000.0} mm higher on the mesh, so the curb adds up to ${added * 1000.0} mm")
+                assert(added <= EDGE_WITHIN, "${course.elements[edge.slab].id} curb at ${spot}")
+                assert(abs(ride_least - RIDES_HIGHER) <= RIDES_WITHIN and abs(ride_most - RIDES_HIGHER) <= RIDES_WITHIN, "${course.elements[edge.slab].id} curb at ${spot} rides ${ride_least} to ${ride_most} m higher on the mesh")
+                set worst = max(worst, added)
+            }
+        }
+    }
+    println("${curbs} curbs, the most a curb adds to a stray ${worst * 1000.0} mm")
+    assert(curbs == CURB_COUNT)
+}
+
+// The curbs of the jumps' meshes: the two sides and the far end of each approach and of the first jump's landing.
+let CURB_COUNT = 9
+
+// How the edge runs: along z (its side faces x) or along x.
+fn side_axis(edge: paving::Open) -> int {
+    return if edge.outward[0] != 0.0 then paving::AXIS_X else paving::AXIS_Z
+}
+
+// The middle of each ramp's two ends, where a wheel on the line of the jump meets a toe or a crest.
+fn toes_of(allocator: *mut mem::Allocator, course: course::Course) -> Array[[2]f32] {
+    let mut toes = Array[[2]f32].with_cap(mut allocator, 8)
+    for element in course.elements {
+        let plan = paving::Plan.of(element) orelse continue
+        if element.paved and not paving::level(plan) {
+            let middle = (plan.min[0] + plan.max[0]) / 2.0
+            mut toes.push(mut allocator, [middle, plan.min[1]])
+            mut toes.push(mut allocator, [middle, plan.max[1]])
+        }
+    }
+    return toes
+}
+
+// How far `toe` is from the stretch of `edge`, in metres.
+fn distance_to(edge: paving::Open, toe: [2]f32) -> f32 {
+    let across = max(max(min(edge.near[0], edge.far[0]) - toe[0], toe[0] - max(edge.near[0], edge.far[0])), 0.0)
+    let along  = max(max(min(edge.near[1], edge.far[1]) - toe[1], toe[1] - max(edge.near[1], edge.far[1])), 0.0)
+    return vecmath::length(vecmath::Vec3(across, 0.0, along))
+}
+
+// How far the nearest of `toes` is from `edge`.
+fn distance_from(edge: paving::Open, toes: Array[[2]f32]) -> f32 {
+    let mut least = distance_to(edge, toes[0])
+    for toe in toes {
+        set least = min(least, distance_to(edge, toe))
+    }
+    return least
+}
+
+// Where along an open stretch a wheel is rolled off it: its middle, and a metre in from its end nearest a toe, which
+// is its middle again if the stretch is too short for a wheel to be put down in it.
+fn spots_of(edge: paving::Open, toes: Array[[2]f32]) -> [2]f32 {
+    let along = 1 - side_axis(edge)
+    let first = edge.near[along]
+    let last  = edge.far[along]
+    let mid   = (first + last) / 2.0
+    if abs(last - first) < 3.0 {
+        return [mid, mid]
+    }
+    let mut nearest = toes[0]
+    for toe in toes {
+        if distance_to(edge, toe) < distance_to(edge, nearest) {
+            set nearest = toe
+        }
+    }
+    let first_off = abs(first - nearest[along])
+    let last_off  = abs(last - nearest[along])
+    let inward    = if first_off < last_off then first else last
+    let towards   = if inward == first      then last  else first
+    return [mid, inward + (if towards > inward then 1.0 else -1.0)]
+}
+
+// The seam a wheel is rolled over to leave a curb, off the slab of the edge onto the base, along the way the edge
+// faces, at `spot` along it.
+fn curb_seam(edge: paving::Open, base: int, spot: f32) -> probes::Seam {
+    let axis  = side_axis(edge)
+    let along = 1 - axis
+    return probes::Seam(
+        off       = edge.slab,
+        onto      = base,
+        axis      = axis,
+        at        = edge.near[axis],
+        across    = spot,
+        low       = min(edge.near[along], edge.far[along]),
+        high      = max(edge.near[along], edge.far[along]),
+        direction = edge.outward[axis],
+        top       = edge.near_top,
+        approach  = probes::APPROACH,
+    )
+}
+
+#alloc fn rolled_off(allocator: *mut mem::Allocator, course: course::Course, seam: probes::Seam, phase: f32, rate: step_rate::Rate) -> probes::Rolled {
+    let mut world = #alloc built_of(mut allocator, course, rate)
+    let rolled = #alloc probes::roll_felt(&mut world, seam, probes::Wheel.Ball, phase, CURB_FELT, mut allocator)
+    course_world::destroy(world)
+    return rolled
+}
+
+// ---- the jumps' flights --------------------------------------------------------------------------------------------
+
+// A jump's kicker as a wheel is thrown off it: the lane's middle, the speed it is driven onto the kicker at in m/s, and
+// where a wheel lands at the shipped step rate and at the control rate, in z.
+struct Jump {
+    name:          Str,
+    x:             f32,
+    speed:         f32,
+    lands_shipped: f32,
+    lands_control: f32,
+}
+
+// The jumps' two kickers at the speeds their starts give (content/course/jumps.json: 85 km/h at the first, 100 km/h
+// at the second), and where a ball lands off them paved, as measured. j1's lands beyond its table at the shipped
+// rate and on the gap before it at the control rate.
+let JUMPS: [2]Jump = [
+    Jump(name = "j1", x = 40.0, speed = 23.6, lands_shipped = 27.6, lands_control = 11.97),
+    Jump(name = "j2", x = 64.0, speed = 27.8, lands_shipped = 49.37, lands_control = 20.54),
+]
+
+// How far the paved kicker's crest height and apex may differ from the unpaved one's, in metres, its climb in m/s,
+// and how far a landing may be from the one pinned, in metres. The measured differences over both jumps and both
+// rates are 8 to 29 mm in height (one step of a 28 m/s ball at the control rate climbs 29 mm of a 5 m/s launch), 10 to
+// 29 mm in apex and 0.02 to 0.05 m/s in climb; the tolerances are half as much again, rounded. The landing is 0.15 to
+// 0.24 m from the unpaved one's wherever that one clears the table; the pin is 0.5 m, so a change that moves the jump
+// by a wheel's diameter is told.
+let LAUNCH_WITHIN: f32  = 0.04
+let APEX_WITHIN: f32    = 0.045
+let CLIMB_WITHIN: f32   = 0.08
+let LANDING_WITHIN: f32 = 0.5
+
+// A sphere rolled off each jump's kicker at the speed it is driven at launches over the paved kicker as over the
+// box-and-hull one it replaces, and lands where it is pinned. At the shipped rate j1's unpaved ball grazes the end of
+// the table, 22 m, and lands 5.8 m short of where the paved one clears it; that is not compared, only the paved
+// landing is pinned (the unpaved one's landing is held where it clears).
+#alloc fn test_a_wheel_flies_off_each_jump_as_it_did_before() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc flights_are_as_they_were(&mut allocator, rate, shipped_rate = true)
+}
+
+#alloc fn test_a_wheel_flies_off_each_jump_as_it_did_before_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc flights_are_as_they_were(&mut allocator, step_rate::CONTROL, shipped_rate = false)
+}
+
+#alloc fn flights_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate, shipped_rate: bool) {
+    let course = shipped(mut allocator)
+    let before = unmarked(mut allocator, course)
+    for jump in JUMPS {
+        let mut loose = #alloc built_of(mut allocator, before, rate)
+        let apart = #alloc probes::fly(&mut loose, jump.x, 0.02, -40.0, 0.0, jump.speed)
+        course_world::destroy(loose)
+        let mut laid = #alloc built_of(mut allocator, course, rate)
+        let paved = #alloc probes::fly(&mut laid, jump.x, 0.02, -40.0, 0.0, jump.speed)
+        course_world::destroy(laid)
+        println("${jump.name} at ${jump.speed} m/s: crest ${apart.launch_height} m, ${apart.launch_climb} m/s up, apex ${apart.apex} m, lands at z ${apart.landing} before; ${paved.launch_height} m, ${paved.launch_climb} m/s, ${paved.apex} m, ${paved.landing} paved")
+        let lands = if shipped_rate {
+            jump.lands_shipped
+        } else {
+            jump.lands_control
+        }
+        assert(abs(paved.launch_height - apart.launch_height) <= LAUNCH_WITHIN, "${jump.name} crest height")
+        assert(abs(paved.launch_climb - apart.launch_climb) <= CLIMB_WITHIN, "${jump.name} climb at the crest")
+        assert(abs(paved.apex - apart.apex) <= APEX_WITHIN, "${jump.name} apex")
+        assert(abs(paved.landing - lands) <= LANDING_WITHIN, "${jump.name} landing at z ${paved.landing}")
+    }
+}

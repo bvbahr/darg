@@ -84,8 +84,8 @@ fn ramp_of(at: vecmath::Vec3, points: []vecmath::Vec3) -> ?Plan {
     let high = points.iter().fold(first, { most, point =>
         vecmath::Vec3(max(most.x, at.x + point.x), max(most.y, at.y + point.y), max(most.z, at.z + point.z))
     })
-    let near = highest_at(at, points, low.z)
-    let far  = highest_at(at, points, high.z)
+    let near = highest_at(at, points, low.z)  orelse return none
+    let far  = highest_at(at, points, high.z) orelse return none
     if (near <= (low.y + LEVEL)) or (far <= (low.y + LEVEL)) {
         return none
     }
@@ -99,12 +99,13 @@ fn ramp_of(at: vecmath::Vec3, points: []vecmath::Vec3) -> ?Plan {
     return some(Plan(min = [low.x, low.z], max = [high.x, high.z], top = near, rise = far - near, bottom = low.y, marked = true))
 }
 
-// The height of the highest of `points`, placed at `at`, that is at `z`.
-fn highest_at(at: vecmath::Vec3, points: []vecmath::Vec3, z: f32) -> f32 {
-    let mut highest = at.y + points[0].y
+// The height of the highest of `points`, placed at `at`, that is at `z`, if any is: whichever point a hull lists first.
+fn highest_at(at: vecmath::Vec3, points: []vecmath::Vec3, z: f32) -> ?f32 {
+    let mut highest: ?f32 = none
     for point in points {
         if abs((at.z + point.z) - z) <= LEVEL {
-            set highest = max(highest, at.y + point.y)
+            let y       = at.y + point.y
+            set highest = some(max(highest orelse y, y))
         }
     }
     return highest
@@ -422,6 +423,7 @@ pub fn Triangles.of(course: *course::Course, region: *Region, allocator: *mut me
             }
         }
     }
+    agree(course, region, plans, laid, mut allocator) orelse refused { return refused }
     let outline = Outline.of(plans)
     let ends    = ends_of(plans, outline.open, mut allocator)
     let top     = Top(plans = plans, laid = laid)
@@ -711,25 +713,101 @@ fn height(top: Top, at: [2]f32) -> f32 {
         if not on {
             continue
         }
-        let ends = top.laid[i]
-        if level(plan) or (abs(at[1] - plan.min[1]) <= LEVEL) {
-            return ends[0]
-        }
-        if abs(at[1] - plan.max[1]) <= LEVEL {
-            return ends[1]
-        }
-        return ends[0] + ((ends[1] - ends[0]) * ((at[1] - plan.min[1]) / (plan.max[1] - plan.min[1])))
+        return laid_height(plan, top.laid[i], at[1])
     }
     panic("a point of a region's top is on none of its slabs")
 }
 
-// A stretch of a slab's outline between two of its points, whether it is open, faced by no slab of the region, and
-// the slab's bottom, which a wall of it goes down to.
+// The height of the top of a slab of `plan` at `z`, laid at `ends` (its height at its least z and at its greatest).
+fn laid_height(plan: Plan, ends: [2]f32, z: f32) -> f32 {
+    if level(plan) or (abs(z - plan.min[1]) <= LEVEL) {
+        return ends[0]
+    }
+    if abs(z - plan.max[1]) <= LEVEL {
+        return ends[1]
+    }
+    return ends[0] + ((ends[1] - ends[0]) * ((z - plan.min[1]) / (plan.max[1] - plan.min[1])))
+}
+
+// Whether two slabs of `plans` that share an edge or a corner are laid at one height all along it: a point they share
+// is one point of the mesh, which has one height, so slabs that disagree about it (two ramps side by side that rise
+// by different amounts, off one approach) would have one of them laid wrong. The first pair that disagrees is refused.
+fn agree(course: *course::Course, region: *Region, plans: []Plan, laid: [][2]f32, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    for i, a in plans {
+        for j in (i + 1)..plans.len() {
+            let b = plans[j]
+            if not touch(a, b) {
+                continue
+            }
+            let from = [max(a.min[0], b.min[0]), max(a.min[1], b.min[1])]
+            let to   = [min(a.max[0], b.max[0]), min(a.max[1], b.max[1])]
+            for end in [from, to] {
+                let first  = laid_height(a, laid[i], end[1])
+                let second = laid_height(b, laid[j], end[1])
+                if abs(first - second) > LEVEL {
+                    let at    = course.elements[region.elements[i]]
+                    let other = course.elements[region.elements[j]]
+                    return refuse(at.origin, fmt(mut allocator, "shares the edge or corner at (${Fixed.from(end[0], 3)}, ${Fixed.from(end[1], 3)}) with element \"${other.id}\" (${other.origin.file} ${other.origin.at}), where it is laid at ${Fixed.from(first, 3)} m and the other at ${Fixed.from(second, 3)} m; slabs of one region that share a point have one height there, so ramps that meet each other must rise alike"))
+                }
+            }
+        }
+    }
+}
+
+// Whether every element the course marks paved is in one of `regions`, or else why not: a mark that is not kept would
+// leave the element's own collision with its seams, which the mark is there to take away.
+pub fn marked_all_paved(course: *course::Course, regions: []Region, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    for i, element in course.elements {
+        if not element.paved or regions.contains_where({ region => region.elements.contains(i) }) {
+            continue
+        }
+        let why = if element.rotation_deg != vecmath::ZERO3 {
+            "is turned, and only a shape that is not turned is paved"
+        } else if Plan.of(element) == none {
+            "is neither a box nor a ramp (a profile of four points that rises along z, which has eight corners over a flat bottom with upright ends)"
+        } else {
+            "meets no other slab of its height edge to edge along a wheel's width or more, so there is nothing to pave it with"
+        }
+        return refuse(element.origin, fmt(mut allocator, "is marked \"paved\": true, but ${why}; unmark it or change what it is"))
+    }
+}
+
+// A stretch of a slab's outline between two of its points, whether it is open, faced by no slab of the region, the
+// slab's bottom, which a wall of it goes down to, and the way the slab's side faces.
 struct Stretch {
-    near:   [2]f32,
-    far:    [2]f32,
-    open:   bool,
-    bottom: f32,
+    near:    [2]f32,
+    far:     [2]f32,
+    open:    bool,
+    bottom:  f32,
+    outward: [2]f32,
+}
+
+// A stretch of the outline of a region that is open: where its mesh ends, and what is beside it is another shape or
+// nothing. The slab it is of is an element of the course.
+pub struct Open {
+    pub slab:     int,
+    pub near:     [2]f32,
+    pub far:      [2]f32,
+    pub near_top: f32,      // the height of the mesh's top at each end, as laid
+    pub far_top:  f32,
+    pub outward:  [2]f32,   // the way the side faces, a unit step along x or z
+}
+
+// Every open stretch of the outline of `region`, as laid: the edges where its mesh meets whatever is beside it.
+// cost: the plans, their joins and laid heights, and the stretches, in allocator
+pub fn perimeter(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Array[Open] | course::Refused {
+    let laid  = laid_tops(course, region, mut allocator) orelse refused { return refused }
+    let plans = lined(course, region, mut allocator)     orelse refused { return refused }
+    let top   = Top(plans = plans, laid = laid)
+    let mut found = Array[Open].with_cap(mut allocator, 4 * plans.len())
+    for slab in 0..plans.len() {
+        for stretch in each_stretch(plans, slab) {
+            if stretch.open {
+                mut found.push(mut allocator, Open(slab = region.elements[slab], near = stretch.near, far = stretch.far, near_top = top.height(stretch.near), far_top = top.height(stretch.far), outward = stretch.outward))
+            }
+        }
+    }
+    return found
 }
 
 // Each stretch of the outline of slab `slab` of `plans`, round it in turn.
@@ -740,7 +818,7 @@ fn each_stretch(plans: []Plan, slab: int, body: #block(stretch: Stretch)) {
         let mut from: f32 = 0.0
         while from < side.length {
             let to = next_on(plans, slab, side, from)
-            body(Stretch(near = point_on(side, from), far = point_on(side, to), open = not faced(plans, slab, side, from, to), bottom = plan.bottom))
+            body(Stretch(near = point_on(side, from), far = point_on(side, to), open = not faced(plans, slab, side, from, to), bottom = plan.bottom, outward = side.outward))
             set from = to
         }
     }
