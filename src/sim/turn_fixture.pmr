@@ -12,6 +12,20 @@ import "sim/suspension"
 import "sim/theory_fixture"
 import "sim/wheel"
 
+// How a car's figure meets a bound of DESIGN's: the specification's, judged, or a miss the car is known to have and a caller
+// holds (the box car's, until it goes). The 4x4's bounds are always judged: a miss of it is reported, never pinned.
+pub enum Expectation {
+    Judged,
+    KnownToMiss,
+}
+
+pub fn expect(report: *mut scenario_fixture::Report, label: Str, value: f32, low: f32, high: f32, expectation: Expectation) {
+    if expectation == {
+        Expectation.Judged      => scenario_fixture::within(mut report, label, value, low, high)
+        Expectation.KnownToMiss => scenario_fixture::known_to_miss(mut report, label, value, low, high)
+    }
+}
+
 // A right turn of `steer`, coasting: nothing drives or brakes.
 pub fn coasting_turn(steer: f32) -> command::Command {
     return command::Command(throttle = 0.0, brake = 0.0, steer = steer, handbrake = 0.0)
@@ -126,7 +140,7 @@ fn first_time_yaw_reaches(trace: Array[scenario_fixture::Sample], rate: f32) -> 
     return -1.0
 }
 
-pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture::Mode, reach_expected: Expectation) {
     let spec = vehicle.spec
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -149,7 +163,7 @@ pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture:
 
     // The first second and a half after the command: the sideways impulse as a share of what the normal impulses would give.
     let reach = lateral_fixture::Window.over(trace, &spec, 0, lateral_fixture::steps_in(REACH_SECONDS, config.step_hz))
-    scenario_fixture::known_to_miss(&mut report, "W5.3 the sideways impulse over the first 1.5 s as a share of mu times the normal impulses", reach.inward / (grip * reach.normal), REACH_LOW, GRIP_SLACK)
+    expect(&mut report, "W5.3 the sideways impulse over the first 1.5 s as a share of mu times the normal impulses", reach.inward / (grip * reach.normal), REACH_LOW, GRIP_SLACK, reach_expected)
 
     // The roll the sideways force at the limit gives, outward and short of a roll-over.
     let rolled = theory_fixture::roll_in_a_corner(&vehicle, grip * gravity, gravity)

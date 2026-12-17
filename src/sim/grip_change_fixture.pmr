@@ -18,14 +18,16 @@ import "sim/car"
 import "sim/lateral_fixture"
 import "sim/physics_world"
 import "sim/scenario_fixture"
+import "sim/suspension"
 import "sim/theory_fixture"
 import "sim/turn_fixture"
 import "sim/wheel"
 
-let SPEED: f32          = 6.5
-let PATCH_FRICTION: f32 = 0.4
-let PATCH_SIDE: f32     = 12.0
-let PATCH_DEPTH: f32    = 8.0
+let SPEED: f32 = 6.5
+// DESIGN's patch, which the box car keeps; each scenario takes the patch's friction as an argument.
+pub let PATCH_FRICTION: f32 = 0.4
+let PATCH_SIDE: f32         = 12.0
+let PATCH_DEPTH: f32        = 8.0
 // The car's front axle is at the patch's edge this long after the command, where a run on plain ground has it.
 let ENTRY_AT: f32    = 1.75
 let RUN: f32         = 9.0
@@ -53,9 +55,9 @@ fn front_axle_at(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> 
 
 let FAR: f32 = 500.0
 
-// The patch of friction `PATCH_FRICTION` whose near edge, across the car's way towards -x, is at `edge` and which is centred on
+// The patch of friction `patch_friction` whose near edge, across the car's way towards -x, is at `edge` and which is centred on
 // `centre_z`, with the ground's four slabs around it; the patch's shape.
-#alloc fn lay_patch(world: *physics_world::PhysicsWorld, edge: f32, centre_z: f32, ground_friction: f32) -> box3d::ShapeId {
+#alloc fn lay_patch(world: *physics_world::PhysicsWorld, edge: f32, centre_z: f32, ground_friction: f32, patch_friction: f32) -> box3d::ShapeId {
     let x_from = edge - PATCH_DEPTH
     let x_to   = edge
     let z_from = centre_z - (0.5 * PATCH_SIDE)
@@ -64,7 +66,7 @@ let FAR: f32 = 500.0
     let _north = #alloc lay_ground(world, -FAR, FAR, z_to, FAR, ground_friction)
     let _west  = #alloc lay_ground(world, -FAR, x_from, z_from, z_to, ground_friction)
     let _east  = #alloc lay_ground(world, x_to, FAR, z_from, z_to, ground_friction)
-    return #alloc lay_ground(world, x_from, x_to, z_from, z_to, PATCH_FRICTION)
+    return #alloc lay_ground(world, x_from, x_to, z_from, z_to, patch_friction)
 }
 
 // The car begun rolling at `SPEED` on a world whose ground the caller has laid.
@@ -207,16 +209,19 @@ fn turning(spec: *car_spec::CarSpec) -> [car::WHEELS]wheel::WheelCommand {
 }
 
 // The patch's limit on the car's lateral acceleration: the whole car's weight at the tyre's friction on the patch's.
-fn patch_limit(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
-    return theory_fixture::grip_acceleration(spec, gravity, PATCH_FRICTION)
+fn patch_limit(spec: *car_spec::CarSpec, gravity: f32, patch_friction: f32) -> f32 {
+    return theory_fixture::grip_acceleration(spec, gravity, patch_friction)
 }
 
 // The car's lateral acceleration over a window, as a share of the patch's limit.
-fn share_of_limit(window: lateral_fixture::Window, spec: *car_spec::CarSpec, gravity: f32) -> f32 {
-    return lateral_fixture::inward_acceleration(window, theory_fixture::total_mass(spec)) / patch_limit(spec, gravity)
+fn share_of_limit(window: lateral_fixture::Window, spec: *car_spec::CarSpec, gravity: f32, patch_friction: f32) -> f32 {
+    return lateral_fixture::inward_acceleration(window, theory_fixture::total_mass(spec)) / patch_limit(spec, gravity, patch_friction)
 }
 
-pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+// The car crossing a patch of friction `patch_friction` on the arc. The patch's friction reads back as laid, and is returned so
+// that a caller who chose it can say the run used it. `on_expected` is how the on window's share of the patch's limit meets its
+// bound: the box car's is a known miss (B-2JWDYYZF2FYR6WIU, 0.782), the 4x4's is judged.
+pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode, patch_friction: f32, on_expected: turn_fixture::Expectation) -> f32 {
     let spec = vehicle.spec
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -224,28 +229,37 @@ pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     let curvature = curvature_of(&spec)
     let entry     = #alloc entry_point(&mut allocator, vehicle, config)
     let world     = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
-    let patch     = #alloc lay_patch(&world, entry.x, entry.z, config.ground_friction)
+    let patch     = #alloc lay_patch(&world, entry.x, entry.z, config.ground_friction, patch_friction)
     let run       = #alloc run_turning(&mut allocator, vehicle, world, config, RUN)
     let trace     = run.trace
     let gravity   = run.scenario.gravity
     let windows   = Windows.of(trace, patch)
+    let laid      = #unsafe box3d::shape_get_friction(patch)
     let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::check(&mut report, "W7 the patch's friction reads back as it was laid", abs(laid - patch_friction) < 1.0e-6)
     scenario_fixture::check(&mut report, "W7 all four wheels were on the patch and nothing else", windows.found)
     scenario_fixture::check(&mut report, "W7 the last wheel left the patch and a full second of the run follows", windows.recovered)
     scenario_fixture::check(&mut report, "W7 before: all four wheels bore on the ground around the patch, for at least six steps", windows.covered)
+    // A run whose patch, recovery or before window is incomplete leaves a window the reads below would index past (a run that
+    // never left the patch can still have a valid before window): the report ends here with the lines above.
+    if not (windows.found and windows.recovered and windows.covered) {
+        scenario_fixture::finish(&report)
+        scenario_fixture::destroy(&run.scenario)
+        return laid
+    }
     // The windows are read only if the chassis touched nothing in them: a contact on it would be taken for a wheel's.
     let before  = lateral_over(trace, &spec, windows.before_first, windows.before_last)
     let patched = lateral_over(trace, &spec, windows.on_first, windows.on_last)
-    let scan    = lateral_fixture::Scan.over(trace, &spec, windows.on_first, windows.on_last, car_spec::tyre_friction(&spec) * PATCH_FRICTION)
+    let scan    = lateral_fixture::Scan.over(trace, &spec, windows.on_first, windows.on_last, car_spec::tyre_friction(&spec) * patch_friction)
     scenario_fixture::check(&mut report, "W7 the chassis touches nothing in any measured window, so the ground force is the wheels'", before.readable and patched.readable and scan.readable)
     scenario_fixture::record("W7 before window in seconds", before.seconds)
     scenario_fixture::record("W7 the bicycle's lateral acceleration there in m/s^2", curvature * before.squared)
     scenario_fixture::within(&mut report, "W7 before: the lateral acceleration as a share of the bicycle's", lateral_fixture::inward_acceleration(before, theory_fixture::total_mass(&spec)) / (curvature * before.squared), BEFORE_LOW, BEFORE_HIGH)
 
-    scenario_fixture::record("W7 the patch's limit in m/s^2", patch_limit(&spec, gravity))
+    scenario_fixture::record("W7 the patch's limit in m/s^2", patch_limit(&spec, gravity, patch_friction))
     scenario_fixture::within(&mut report, "W7 on: the length of the window in seconds", patched.seconds, ON_LEAST, 1.0e9)
-    scenario_fixture::known_to_miss(&mut report, "W7 on: the lateral acceleration as a share of the patch's limit", share_of_limit(patched, &spec, gravity), ON_LOW, ON_HIGH)
-    scenario_fixture::within(&mut report, "W7 on: the most any window of six steps gave, as a share of the patch's limit", scan.inward / patch_limit(&spec, gravity), 0.0, ON_HIGH)
+    turn_fixture::expect(&mut report, "W7 on: the lateral acceleration as a share of the patch's limit", share_of_limit(patched, &spec, gravity, patch_friction), ON_LOW, ON_HIGH, on_expected)
+    scenario_fixture::within(&mut report, "W7 on: the most any window of six steps gave, as a share of the patch's limit", scan.inward / patch_limit(&spec, gravity, patch_friction), 0.0, ON_HIGH)
 
     let steady = mean_yaw(trace, windows.before_first, windows.before_last)
     scenario_fixture::record("W7 the steady yaw rate before the patch in rad/s", steady)
@@ -255,6 +269,7 @@ pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     scenario_fixture::within(&mut report, "W7 the greatest angular velocity in rad/s", peak_spin(trace, windows.before_first), 0.0, SPIN_MOST)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
+    return laid
 }
 
 // ---- W7 variant, the ground's friction switched at run time ------------------------------------------------------------------
@@ -277,25 +292,213 @@ let SWITCHED_SECONDS: f32 = 0.8
     return trace
 }
 
-pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+// A car turning on one ground for `SWITCH_AT` seconds and `SWITCHED_RUN` more, the ground's friction set to `switched_to` between
+// the two where there is one: the switched run, and, with none, its control (`GroundRun.drive`). The same code runs both, so that what the control
+// is matched against is the switched run's own world, car and commands.
+pub struct GroundRun {
+    pub trace:    Array[scenario_fixture::Sample],
+    pub ground:   box3d::ShapeId,
+    pub switch:   int,   // the index of the sample at which the friction is set, the last of the first run
+    pub friction: f32,   // the ground's friction, read back at the end
+    pub gravity:  f32,
+}
+
+pub #alloc fn GroundRun.drive(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: scenario_fixture::Config, switched_to: ?f32) -> GroundRun {
+    let spec   = vehicle.spec
+    let world  = #alloc scenario_fixture::create_bare_world(mut allocator, config)
+    let ground = #alloc scenario_fixture::add_ground(&world, -500.0, 1100.0, config.ground_friction)
+    let mut scenario = #alloc begin(vehicle, world, config)
+    let before = #alloc scenario_fixture::run(mut allocator, &mut scenario, turning(&spec), SWITCH_AT)
+    if let friction = switched_to {
+        #unsafe box3d::shape_set_friction(ground, friction)
+    }
+    let after    = #alloc scenario_fixture::run(mut allocator, &mut scenario, turning(&spec), SWITCHED_RUN)
+    let trace    = #alloc joined(mut allocator, before, after)
+    let friction = #unsafe box3d::shape_get_friction(ground)
+    let gravity  = scenario.gravity
+    scenario_fixture::destroy(&scenario)
+    return GroundRun(trace = trace, ground = ground, switch = before.len() - 1, friction = friction, gravity = gravity)
+}
+
+// ---- the control: the unswitched run -----------------------------------------------------------------------------------------
+
+// The control is read from this long after the switch to this long after it, as Goose's settling is (grip_tests.goose:34, :176):
+// the car's own lateral acceleration on the ground that was not changed.
+let CONTROL_FROM: f32 = 0.3
+let CONTROL_TO: f32   = 1.5
+
+// What the unswitched run's lateral acceleration came to over its control window.
+pub struct Control {
+    pub reaches:  bool,   // whether the run lasted to the window's end
+    pub readable: bool,   // whether the chassis touched nothing in the window
+    pub inward:   f32,    // the whole car's mean lateral acceleration there, m/s^2, to the right
+}
+
+pub fn Control.of(run: GroundRun, spec: *car_spec::CarSpec) -> Control {
+    let trace   = run.trace
+    let reaches = trace[trace.len() - 1].time >= trace[run.switch].time + CONTROL_TO - 1.0e-4
+    let from    = lateral_fixture::index_at(trace, trace[run.switch].time + CONTROL_FROM)
+    let to      = lateral_fixture::index_at(trace, trace[run.switch].time + CONTROL_TO)
+    let window  = lateral_over(trace, spec, from, to)
+    return Control(reaches = reaches, readable = window.readable, inward = lateral_fixture::inward_acceleration(window, theory_fixture::total_mass(spec)))
+}
+
+// ---- the prefix: the same up to the switch -----------------------------------------------------------------------------------
+
+// Shape ids differ between two worlds, so what a wheel bears on is compared by role: the run's ground, the patch, or other.
+struct Shapes {
+    ground: box3d::ShapeId,
+    patch:  box3d::ShapeId,
+}
+
+enum Role {
+    Ground,
+    Patch,
+    Other,
+}
+
+fn role_of(shapes: Shapes, shape: box3d::ShapeId) -> Role {
+    if wheel::same_shape(shape, shapes.ground) {
+        return Role.Ground
+    }
+    if wheel::same_shape(shape, shapes.patch) {
+        return Role.Patch
+    }
+    return Role.Other
+}
+
+// The first field of a wheel's state in which two samples differ bit for bit, or none. The ground's entries are compared as
+// roles and only the first `grounds` of them: the rest are not read.
+fn wheel_difference(a: wheel::WheelState, b: wheel::WheelState, a_shapes: Shapes, b_shapes: Shapes) -> ?Str {
+    if not scenario_fixture::same_vector(a.hub, b.hub) {
+        return some("a wheel's hub")
+    }
+    if not scenario_fixture::same_vector(a.velocity, b.velocity) {
+        return some("a wheel's velocity")
+    }
+    if not scenario_fixture::same_bits(a.travel, b.travel) {
+        return some("a wheel's travel")
+    }
+    if not scenario_fixture::same_bits(a.off_line, b.off_line) {
+        return some("a wheel's off_line")
+    }
+    if not scenario_fixture::same_bits(a.angular_separation, b.angular_separation) {
+        return some("a wheel's angular_separation")
+    }
+    if not scenario_fixture::same_bits(a.spin_speed, b.spin_speed) {
+        return some("a wheel's spin_speed")
+    }
+    if not scenario_fixture::same_bits(a.pitch_speed, b.pitch_speed) {
+        return some("a wheel's pitch_speed")
+    }
+    if not scenario_fixture::same_bits(a.steering_angle, b.steering_angle) {
+        return some("a wheel's steering_angle")
+    }
+    if not scenario_fixture::same_bits(a.load_estimate, b.load_estimate) {
+        return some("a wheel's load_estimate")
+    }
+    if a.load_valid != b.load_valid {
+        return some("a wheel's load_valid")
+    }
+    if not scenario_fixture::same_bits(a.penetration, b.penetration) {
+        return some("a wheel's penetration")
+    }
+    if a.grounded != b.grounded {
+        return some("a wheel's grounded")
+    }
+    if a.grounds != b.grounds {
+        return some("a wheel's grounds")
+    }
+    for index in 0..a.grounds {
+        if role_of(a_shapes, a.ground[index]) != role_of(b_shapes, b.ground[index]) {
+            return some("a wheel's ground, by role")
+        }
+    }
+    return none
+}
+
+// The first field in which two samples differ bit for bit, or none: the fields of `Sample`, the shapes by role.
+fn sample_difference(a: scenario_fixture::Sample, b: scenario_fixture::Sample, a_shapes: Shapes, b_shapes: Shapes) -> ?Str {
+    if not scenario_fixture::same_bits(a.time, b.time) {
+        return some("time")
+    }
+    if not scenario_fixture::same_vector(a.at, b.at) {
+        return some("at")
+    }
+    if not scenario_fixture::same_turn(a.turn, b.turn) {
+        return some("turn")
+    }
+    if not scenario_fixture::same_vector(a.velocity, b.velocity) {
+        return some("velocity")
+    }
+    if not scenario_fixture::same_vector(a.spin, b.spin) {
+        return some("spin")
+    }
+    for place in suspension::PLACES {
+        let found = wheel_difference(a.wheels[int(place)], b.wheels[int(place)], a_shapes, b_shapes)
+        if found != none {
+            return found
+        }
+    }
+    if a.resultant.available != b.resultant.available {
+        return some("resultant.available")
+    }
+    if not scenario_fixture::same_bits(a.resultant.load, b.resultant.load) {
+        return some("resultant.load")
+    }
+    if not scenario_fixture::same_vector(a.resultant.friction, b.resultant.friction) {
+        return some("resultant.friction")
+    }
+    if a.chassis_on_a_wheel != b.chassis_on_a_wheel {
+        return some("chassis_on_a_wheel")
+    }
+    for place in suspension::PLACES {
+        if not scenario_fixture::same_bits(a.contact_loads[int(place)], b.contact_loads[int(place)]) {
+            return some("contact_loads")
+        }
+    }
+    if a.contact_reference != b.contact_reference {
+        return some("contact_reference")
+    }
+    return none
+}
+
+// Where two runs first differ, from their first sample through the switch: the index and the field.
+pub struct Difference {
+    pub sample: int,
+    pub field:  Str,
+}
+
+// W7.2's two runs lay one ground each and no patch.
+pub fn first_difference(control: GroundRun, switched: GroundRun) -> ?Difference {
+    let control_shapes  = Shapes(ground = control.ground, patch = wheel::NO_SHAPE)
+    let switched_shapes = Shapes(ground = switched.ground, patch = wheel::NO_SHAPE)
+    for index in 0..(switched.switch + 1) {
+        if let field = sample_difference(control.trace[index], switched.trace[index], control_shapes, switched_shapes) {
+            return some(Difference(sample = index, field = field))
+        }
+    }
+    return none
+}
+
+// ---- W7.2 ---------------------------------------------------------------------------------------------------------------------
+
+// The ground's friction switched to `patch_friction` at `SWITCH_AT`, and its read-back, which is returned for a caller who chose
+// the friction. `control` is the same run unswitched (`GroundRun.drive` with none): it must match this one bit for bit up to the
+// switch, so that what the run does after is the switch's.
+pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fixture::Mode, patch_friction: f32, control: GroundRun) -> f32 {
     let spec = vehicle.spec
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let config = scenario_fixture::Config.standard()
-    let world  = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
-    let ground = #alloc scenario_fixture::add_ground(&world, -500.0, 1100.0, config.ground_friction)
-    let mut scenario = #alloc begin(vehicle, world, config)
-    let before = #alloc scenario_fixture::run(&mut allocator, &mut scenario, turning(&spec), SWITCH_AT)
-    #unsafe box3d::shape_set_friction(ground, PATCH_FRICTION)
-    let after    = #alloc scenario_fixture::run(&mut allocator, &mut scenario, turning(&spec), SWITCHED_RUN)
-    let trace    = #alloc joined(&mut allocator, before, after)
-    let gravity  = scenario.gravity
-    let friction = #unsafe box3d::shape_get_friction(ground)
-    scenario_fixture::destroy(&scenario)
-    let switch = before.len() - 1
-    let grip   = car_spec::tyre_friction(&spec) * PATCH_FRICTION
+    let config   = scenario_fixture::Config.standard()
+    let run      = #alloc GroundRun.drive(&mut allocator, vehicle, config, some(patch_friction))
+    let trace    = run.trace
+    let gravity  = run.gravity
+    let friction = run.friction
+    let switch   = run.switch
+    let grip     = car_spec::tyre_friction(&spec) * patch_friction
     let mut report = scenario_fixture::Report.begin(mode)
-    scenario_fixture::check(&mut report, "W7 variant: the ground's friction reads back as it was set", abs(friction - PATCH_FRICTION) < 1.0e-6)
+    scenario_fixture::check(&mut report, "W7 variant: the ground's friction reads back as it was set", abs(friction - patch_friction) < 1.0e-6)
     let next     = lateral_fixture::Window.over(trace, &spec, switch, 1)
     let soon     = lateral_fixture::Window.over(trace, &spec, switch, lateral_fixture::WINDOW_STEPS)
     let from     = lateral_fixture::index_at(trace, trace[switch].time + SWITCHED_FROM)
@@ -303,7 +506,25 @@ pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fix
     scenario_fixture::check(&mut report, "W7 variant: the chassis touches nothing in any measured window, so the ground force is the wheels'", next.readable and soon.readable and switched.readable)
     scenario_fixture::within(&mut report, "W7 variant: the grip the step after the switch used, as a share of the new friction's", lateral_fixture::grip_used(next, grip), 0.0, NEXT_STEP_GRIP)
     scenario_fixture::within(&mut report, "W7 variant: the grip the six steps after the switch used, as a share of the new friction's", lateral_fixture::grip_used(soon, grip), 0.0, NEXT_STEP_GRIP)
-    scenario_fixture::within(&mut report, "W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share of the new limit", share_of_limit(switched, &spec, gravity), ON_LOW, ON_HIGH)
+    scenario_fixture::within(&mut report, "W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share of the new limit", share_of_limit(switched, &spec, gravity, patch_friction), ON_LOW, ON_HIGH)
     scenario_fixture::within(&mut report, "W7 variant: the greatest roll in degrees", peak_roll_degrees(trace, lateral_fixture::index_at(trace, BEFORE_FROM)), 0.0, ROLL_MOST)
+
+    // The control: the unswitched run, which the switched run is the same as until the switch. Its steps after the switch ran on
+    // the old friction, so the grip it used against the new friction's is what the next-step bounds above tell the switch from.
+    let steady       = Control.of(control, &spec)
+    let control_next = lateral_fixture::Window.over(control.trace, &spec, control.switch, 1)
+    let control_soon = lateral_fixture::Window.over(control.trace, &spec, control.switch, lateral_fixture::WINDOW_STEPS)
+    scenario_fixture::check(&mut report, "W7 variant control: the unswitched run lasts to 1.5 s after the switch", steady.reaches)
+    scenario_fixture::check(&mut report, "W7 variant control: the chassis touches nothing in the control window, so the ground force is the wheels'", steady.readable)
+    scenario_fixture::record("W7 variant control: the unswitched run's lateral acceleration 0.3 s to 1.5 s after the switch in m/s^2", steady.inward)
+    scenario_fixture::record("W7 variant control: the grip the step after the switch used by the unswitched run, as a share of the new friction's", lateral_fixture::grip_used(control_next, grip))
+    scenario_fixture::record("W7 variant control: the grip the six steps after the switch used by the unswitched run, as a share of the new friction's", lateral_fixture::grip_used(control_soon, grip))
+    scenario_fixture::check(&mut report, "W7 variant control: the runs have the same switch sample", control.switch == switch)
+    let differs = first_difference(control, run)
+    scenario_fixture::check(&mut report, "W7 variant control: the unswitched run matches the switched one bit for bit through the switch sample", differs == none)
+    if let found = differs {
+        println("W7 variant control: the first difference is in sample ${found.sample}, ${found.field}")
+    }
     scenario_fixture::finish(&report)
+    return friction
 }
