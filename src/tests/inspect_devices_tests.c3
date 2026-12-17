@@ -109,19 +109,48 @@ fn void each_key_makes_its_own_reading_and_no_other() @test
 	}
 }
 
-// A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view
-// and is no reading of the camera.
-fn void every_key_but_tab_is_bound() @test
+// A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view,
+// and R, which resets the car; neither is a reading of the camera.
+fn void every_key_but_tab_and_r_is_bound() @test
 {
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
 	{
 		Key key = Key::from_ordinal(i);
+		bool unbound = key == Key.TAB || key == Key.R;
 		bool listed = false;
 		foreach (binding : TABLE) listed = listed || binding.key == key;
-		assert(listed != (key == Key.TAB), "%s is %s in the table", key, listed ? "listed" : "missing");
+		assert(listed != unbound, "%s is %s in the table", key, listed ? "listed" : "missing");
 		inspect_devices::State state = pressed(key);
-		assert(is_idle(inspect_devices::readings(&state)) == (key == Key.TAB), "%s makes %s", key, is_idle(inspect_devices::readings(&state)) ? "no reading" : "a reading");
+		assert(is_idle(inspect_devices::readings(&state)) == unbound, "%s makes %s", key, is_idle(inspect_devices::readings(&state)) ? "no reading" : "a reading");
 	}
+}
+
+// R and the pad's top face button reset, once a press; neither reset is a thing held, and nothing else resets.
+fn void a_reset_is_the_press_of_r_or_the_pads_top_button() @test
+{
+	inspect_devices::State none = held(Key.W, Key.SPACE, Key.TAB);
+	assert(!none.reset_pressed(), "keys that are not R reset");
+	inspect_devices::State down = pressed(Key.R);
+	assert(down.reset_pressed(), "R going down resets");
+	inspect_devices::State quick = tapped(Key.R);
+	assert(quick.reset_pressed(), "R pressed and let go within the frame still resets");
+	inspect_devices::State kept = held(Key.R);
+	assert(!kept.reset_pressed(), "R held on from before resets again");
+	inspect_devices::State pad = { .pad_reset = true };
+	assert(pad.reset_pressed(), "the pad's top face button resets");
+}
+
+// Space and the pad's bottom face button hold the handbrake while they are held, and a press that is let go is not held.
+fn void the_handbrake_is_held_by_space_or_the_pads_bottom_button() @test
+{
+	inspect_devices::State space = held(Key.SPACE);
+	assert(space.handbrake_held(), "Space held brakes");
+	inspect_devices::State pad = { .pad_handbrake = true };
+	assert(pad.handbrake_held(), "the pad's bottom face button held brakes");
+	inspect_devices::State tapped_space = tapped(Key.SPACE);
+	assert(!tapped_space.handbrake_held(), "Space let go brakes no more");
+	inspect_devices::State others = held(Key.W, Key.S, Key.R);
+	assert(!others.handbrake_held(), "other keys brake");
 }
 
 // A press is the key going down since the last frame, held or not by the time of the poll: a key held on from before

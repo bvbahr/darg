@@ -176,8 +176,9 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 			{
 				case SdlEventType.QUIT: running = false;
 				case SdlEventType.GAMEPAD_ADDED:
-				case SdlEventType.GAMEPAD_REMOVED: devices.rescan();
-				case SdlEventType.MOUSE_WHEEL:     devices.turned(&event.wheel);
+				case SdlEventType.GAMEPAD_REMOVED:     devices.rescan();
+				case SdlEventType.MOUSE_WHEEL:         devices.turned(&event.wheel);
+				case SdlEventType.GAMEPAD_BUTTON_DOWN: devices.pad_pressed(&event.gbutton);
 				case SdlEventType.KEY_DOWN:
 					devices.pressed(&event.key);
 					if (event.key.key == SdlKeycode.KEY_ESCAPE) running = false;
@@ -205,6 +206,8 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
+		readings.handbrake = readings.handbrake || inspected.handbrake_held();
+		readings.reset = inspected.reset_pressed();
 		command::Command command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
 		int steps = stepper.advance(frame_seconds);
 		for (int i = 0; i < steps; i++) sim.step(command);
