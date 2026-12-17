@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -778,6 +778,7 @@ W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share 
 W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 ```
 - astra review: round 1 (01MA1NF21P…) ready after fixes: per-assertion mutations, P3/P7 measurements, W3.2 exception, braking comment and rear-only lock hold, two Evidence corrections; round 2 (01MA1P2AEE…) resolved all but the P3 per-test figures and car_test timing end, fixed in ee0c9846 and checked by the lead against logs H, I and J2
+- merged as #118, CI green in 6m44s; local gate on the merged tree: check 0, test 997/0, box3d-test 118/0
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -786,15 +787,15 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: W's theory takes the vehicle, not the spec, wherever a mount, the placement offset or the mass's place matters; spec-only functions stay for the centred car's whole-car figures (mass, wheelbase, front share, bicycle). Read if: adding a theory function or reading a corner in a fixture.
-- [ ] decision: the 4x4's tipping is one bank per side (a signed bank, the side the car goes over toward checked); its static angle is atan(distance from the whole car's centre to that side's hubs / centre height), 49.78 degrees toward +x and 48.02 toward -x. Read if: judging W12 on the 4x4.
-- [ ] decision: `classic_fixture::the_4x4` and `w_4x4` are the one way every row task gets the 4x4; game_fixture and step_rate_test no longer keep their own.
-- [ ] learning: the 4x4's rear brake is nearly at its lock at the full pedal on one side: lock hold +21.4 N m for RL but -25.9 N m for RR, and the margin at pedal 1.0 is 0.0071 for RL and 0.0703 for RR. The centred box car has one margin for both rear wheels, so it cannot show that the two sides differ. Read if: W3.2 or the lock rows on the 4x4.
-- [ ] learning: five dimensions. Correctness: the oracle for off-centre theory has to come from golden's chassis and shares, not from the code under test, or the check is a tautology; the bounds then come from the rig's agreement with golden. Development friction: a fixture that reads the corner from the vehicle (`car::corner`) cannot be given a centred one by accident, which the 12 `Corner.derive` sites in the fixtures invited. Toolchain: pomar's checks caught every slip here (f64 literals into f32, bare bool arguments, unused lets). Performance, FFI and the Box3D separation: none touched; the Box3D tests (118) pass unchanged.
-- [ ] learning: a theory reformulated per corner instead of per axle moves a ratio-minus-one figure in its last digits (W3.2 box car 0.0423913 to 0.04239154, two ulps of the ratio). A "figure equals baseline" criterion on such a figure needs a tolerance of a few ulps, or the old arithmetic kept for the centred car.
-- [ ] backlog: `suspension::Corner.derive` (centred mounts) now only stays for T6; remove it with the box car's own expectations.
-- [ ] backlog: pilot_test, game_test and overlay_reading_test also called game_fixture::the_4x4 and were moved to classic_fixture::the_4x4, outside P8's list.
-- [ ] process: I appended with a heredoc (classic_fixture) and a sed-style replace (tilt_fixture) and spliced the Goose capture into this file with shell, against the Edit-only rule; the work was mechanical and was checked by pomar check and the full run.
+- [x] decision → D-M2X3COGVGUWEQ44E: W's theory takes the vehicle, not the spec, wherever a mount, the placement offset or the mass's place matters; spec-only functions stay for the centred car's whole-car figures (mass, wheelbase, front share, bicycle). Read if: adding a theory function or reading a corner in a fixture.
+- [x] decision → D-5WLDO5DE7AMTP4FL: the 4x4's tipping is one bank per side (a signed bank, the side the car goes over toward checked); its static angle is atan(distance from the whole car's centre to that side's hubs / centre height), 49.78 degrees toward +x and 48.02 toward -x. Read if: judging W12 on the 4x4.
+- [x] decision → D-IPOZ2AHEAOTCCSHW: `classic_fixture::the_4x4` and `w_4x4` are the one way every row task gets the 4x4; game_fixture and step_rate_test no longer keep their own.
+- [x] learning → L-VTW2XTKXRWXHV4DU: the 4x4's rear brake is nearly at its lock at the full pedal on one side: lock hold +21.4 N m for RL but -25.9 N m for RR, and the margin at pedal 1.0 is 0.0071 for RL and 0.0703 for RR. The centred box car has one margin for both rear wheels, so it cannot show that the two sides differ. Read if: W3.2 or the lock rows on the 4x4.
+- [x] dropped: the golden-oracle point is in D-M2X3COGVGUWEQ44E; the rest reports no friction to record. Learning: five dimensions. Correctness: the oracle for off-centre theory has to come from golden's chassis and shares, not from the code under test, or the check is a tautology; the bounds then come from the rig's agreement with golden. Development friction: a fixture that reads the corner from the vehicle (`car::corner`) cannot be given a centred one by accident, which the 12 `Corner.derive` sites in the fixtures invited. Toolchain: pomar's checks caught every slip here (f64 literals into f32, bare bool arguments, unused lets). Performance, FFI and the Box3D separation: none touched; the Box3D tests (118) pass unchanged.
+- [x] learning → L-RJFQNZ2CV56E63KG: a theory reformulated per corner instead of per axle moves a ratio-minus-one figure in its last digits (W3.2 box car 0.0423913 to 0.04239154, two ulps of the ratio). A "figure equals baseline" criterion on such a figure needs a tolerance of a few ulps, or the old arithmetic kept for the centred car.
+- [x] dropped: T6 (box-car-removal) in W-ON-4X4.md already removes it. Backlog: `suspension::Corner.derive` (centred mounts) now only stays for T6; remove it with the box car's own expectations.
+- [x] dropped: done in this task and approved by the lead (see Evidence). Backlog: pilot_test, game_test and overlay_reading_test also called game_fixture::the_4x4 and were moved to classic_fixture::the_4x4, outside P8's list.
+- [x] process → the drive's common coder rules now say that a mechanical bulk edit goes through Edit with replace_all, or is described for the lead to make: I appended with a heredoc (classic_fixture) and a sed-style replace (tilt_fixture) and spliced the Goose capture into this file with shell, against the Edit-only rule; the work was mechanical and was checked by pomar check and the full run.
 
 ## Log
 - 2026-12-17 initialized
@@ -805,3 +806,4 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 - 2026-12-17 review round 1: braking comment direction fixed, rear_lock_hold rejects a front place, centreline allowance derived
 - 2026-12-17 review round 1: per-assertion mutations, P3/P7 measured in debug and release, W3.2 exception and P8 exceptions recorded
 - 2026-12-17 round 2: P3 times recorded per test, car_test timed to its end
+- 2026-12-17 phase execute → finalize
