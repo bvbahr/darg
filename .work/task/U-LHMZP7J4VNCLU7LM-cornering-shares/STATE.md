@@ -41,7 +41,9 @@ Finalize: the lead reviews the branch, records the Harvest and integrates.
   - steer 0.2, a_y 3.82 m/s^2: M a h / t 2782.8 N, the estimates' side transfer 2637.1 N (-5.2 %); front axle 1331.7 N, rear 1305.4 N, so the front carries 0.5050 of it against 0.5053 of the springs' roll stiffness.
   - steer 0.3, a_y 5.52 m/s^2: M a h / t 4015.7 N, the estimates 3811.7 N (-5.1 %); front 1923.2 N, rear 1888.5 N (front 0.5045).
   - Tolerance: the omitted terms summed, about +-11.6 % at steer 0.2 and +-10.5 % at 0.3 (the centre's offset 5.3 % and 2.5 %, its height 0.8 %, the wheels' gyro 1.8 %, the roll rate's change 0.02 %, the tilted spring at most 3.7 % and 5.2 %). Each is worked from the run, not fitted to the miss.
-  - The centre's offset explains the miss: the whole car's centre lies 9 to 14 mm to the inner side of the hubs' middle, which takes g c from the moment the ground gives (the formula's own error, not the estimate's). A world of one sub-step reads the contact impulses' side transfer at 0.951 to 0.984 of M a h / t, the same direction.
+  - The centre's offset is a contribution to the miss, not its explanation: the whole car's centre lies 13.2 mm (steer 0.2) and 9.1 mm (steer 0.3) to the inner side of the hubs' middle (signed, outward positive), which takes g c / (a h) = -5.3 and -2.5 points off the formula's figure against misses of -5.2 and -5.1 %; at steer 0.3 half of the miss is not explained.
+  - The window is checked readable at every step (the ground's force is available), and the roll settled: its angle's range over the window is 4.2 % and 3.5 % of its mean, bound 10 %.
+  - The tilted spring is a first-order allowance (every wheel's lateral force acting inward), not an unconditional bound. After round 1: `mise run check`, `fmt` clean, `mise run test` 954 passed, 0 failed.
   - Mutation: the spring term of `suspension_estimate` at 0.85 of its stiffness fails all six bounds (2239.5 N against [2458.8, 3106.8]); at 1.2 of it the total fails the upper bound (3167.2 N against 3106.8 N at steer 0.2).
   - `mise run check` and `mise run fmt` clean; `mise run test`: 954 passed, 0 failed.
 
@@ -61,3 +63,4 @@ Finalize: the lead reviews the branch, records the Harvest and integrates.
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 side transfer judged in a steady corner on the 4x4 against M a h / t within the omitted terms
 - 2026-12-17 phase execute → finalize
+- 2026-12-17 round 1 of the review: the centre's offset recorded signed and called a contribution, the window's readability and roll settling judged, the tilt allowance and the side-transfer doc qualified

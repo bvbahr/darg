@@ -25,18 +25,24 @@ let WINDOW_FROM: f32    = 3.0
 let WINDOW_SECONDS: f32 = 1.0
 // The corner is steady when the lateral acceleration of the window's two halves differs by under a tenth of the window's.
 let STEADY_SHARE: f32 = 0.1
+// The body's roll has settled when its angle moves by under a tenth of its mean over the window: halves of equal
+// acceleration alone would not rule out a roll that oscillates about it.
+let ROLL_SETTLED_SHARE: f32 = 0.1
 
 // What a window of the run says: the lateral acceleration, the outer side's load over the inner side's (the estimates')
 // as a mean in newtons, halved, whole and by axle, and what the formula leaves out.
 struct Reading {
-    steady:  f32,   // the two half windows' lateral accelerations' difference, as a share of the window's
-    accel:   f32,   // m/s^2
-    outer:   f32,
-    front:   f32,
-    rear:    f32,
-    valid:   int,   // the steps whose four estimates are valid, of the window's `steps`
-    steps:   int,
-    omitted: Omitted,
+    readable:    bool,   // every step's ground force was available, or the lateral acceleration reads zero friction for it
+    steady:      f32,    // the two half windows' lateral accelerations' difference, as a share of the window's
+    roll_spread: f32,    // the chassis' roll angle's range over the window, as a share of its mean
+    shift:       f32,    // the whole car's centre's mean offset to the outer side of the hubs' middle, in metres: negative inside
+    accel:       f32,    // m/s^2
+    outer:       f32,
+    front:       f32,
+    rear:        f32,
+    valid:       int,    // the steps whose four estimates are valid, of the window's `steps`
+    steps:       int,
+    omitted:     Omitted,
 }
 
 // What M a h / t leaves out of the estimates' transfer, each as a share of it. The ground's forces turn the whole car, a
@@ -49,7 +55,7 @@ struct Omitted {
     lever:  f32,   // the centre's height off the nominal one: |h - h_nominal| / h_nominal
     gyro:   f32,   // the wheels' spin turned by the corner's yaw: sum I_w w_spin w_yaw over M a h
     roll:   f32,   // the chassis' roll rate changing over the window: I_roll |dw| / T over M a h
-    tilt:   f32,   // the tilted spring: the lateral force M a is at most all on one side and its vertical part is sin(roll) of it, which over two, the transfer being a half difference, is sin(roll) t / (2 h) of M a h / t
+    tilt:   f32,   // the tilted spring, a first-order allowance: with every wheel's lateral force acting inward, the sides' difference of it is at most all of M a on one side, whose vertical part is sin(roll) of it, which over two, the transfer being a half difference, is sin(roll) t / (2 h) of M a h / t
 }
 
 fn total_of(omitted: Omitted) -> f32 {
@@ -76,14 +82,18 @@ fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first:
     let late = lateral_fixture::inward_acceleration(lateral_fixture::Window.over(trace, spec, first + half, half), mass)
     let accel   = lateral_fixture::inward_acceleration(whole, mass)
     let nominal = theory_fixture::centre_height(spec)
-    let mut outer: f32  = 0.0
-    let mut front: f32  = 0.0
-    let mut rear: f32   = 0.0
-    let mut valid       = 0
-    let mut offset: f32 = 0.0
-    let mut height: f32 = 0.0
-    let mut gyro: f32   = 0.0
-    let mut sine: f32   = 0.0
+    let mut outer: f32      = 0.0
+    let mut front: f32      = 0.0
+    let mut rear: f32       = 0.0
+    let mut valid           = 0
+    let mut offset: f32     = 0.0
+    let mut shift: f32      = 0.0
+    let mut height: f32     = 0.0
+    let mut gyro: f32       = 0.0
+    let mut sine: f32       = 0.0
+    let mut roll_sum: f32   = 0.0
+    let mut roll_least: f32 = scenario_fixture::roll_of(trace[first + 1])
+    let mut roll_most: f32  = roll_least
     for index in (first + 1)..(first + steps + 1) {
         let sample = trace[index]
         let mut every = true
@@ -107,22 +117,31 @@ fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first:
         for state in sample.wheels {
             set middle = middle + (state.hub * 0.25)
         }
-        set offset = offset + abs(vecmath::dot(centre - middle, leftwards(sample)))
-        set height = height + centre.y
-        set sine   = sine + abs(sin(scenario_fixture::roll_of(sample)))
+        let aside      = vecmath::dot(centre - middle, leftwards(sample))
+        let roll       = scenario_fixture::roll_of(sample)
+        set offset     = offset + abs(aside)
+        set shift      = shift + aside
+        set height     = height + centre.y
+        set sine       = sine + abs(sin(roll))
+        set roll_sum   = roll_sum + roll
+        set roll_least = min(roll_least, roll)
+        set roll_most  = max(roll_most, roll)
     }
     let count   = f32(steps)
     let moment  = mass * accel * nominal
     let rolling = spec.chassis.inertia.z * abs(roll_rate(trace[first + steps]) - roll_rate(trace[first])) / whole.seconds
     return Reading(
-        steady  = abs(early - late) / accel,
-        accel   = accel,
-        outer   = outer / count,
-        front   = front / count,
-        rear    = rear / count,
-        valid   = valid,
-        steps   = steps,
-        omitted = Omitted(
+        readable    = whole.readable,
+        roll_spread = (roll_most - roll_least) / abs(roll_sum / count),
+        shift       = shift / count,
+        steady      = abs(early - late) / accel,
+        accel       = accel,
+        outer       = outer / count,
+        front       = front / count,
+        rear        = rear / count,
+        valid       = valid,
+        steps       = steps,
+        omitted     = Omitted(
             centre = gravity * (offset / count) / (accel * nominal),
             lever  = abs((height / count) - nominal) / nominal,
             gyro   = (gyro / count) / moment,
@@ -134,8 +153,9 @@ fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first:
 
 // The estimates' transfer in the corner of `steer` read against M a h / t and, by axle, against the share of it the springs'
 // roll stiffness gives each axle (a stiff chassis' split of the transfer). Both are judged within the omitted terms
-// together: at the formula's figure that is about a tenth, and the estimates read about a twentieth under it. That gap is
-// the centre's offset, not the estimate's own error.
+// together: at the formula's figure that is about a tenth, and the estimates read about a twentieth under it. The centre's
+// sideways offset, which is inside the hubs' middle (recorded signed), takes g c / (a h) off the formula's figure and is
+// a contribution to that gap, half of it at the larger acceleration, and no complete explanation of it.
 #alloc fn judge_corner(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, spec: *car_spec::CarSpec, config: scenario_fixture::Config, vehicle: car::Vehicle, steer: f32) {
     let turn      = command::Command(throttle = 0.0, brake = 0.0, steer = steer, handbrake = 0.0)
     let start     = scenario_fixture::Start(hang = 0.0, speed = CORNER_SPEED)
@@ -146,6 +166,10 @@ fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first:
     let front     = theory_fixture::front_roll_stiffness_share(spec, run.scenario.gravity)
     let label     = fmt(mut allocator, "steer ${steer}")
     scenario_fixture::check(mut report, fmt(mut allocator, "${label}: every step of the window has valid estimates"), found.valid == found.steps)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: every step of the window has the ground's force, which the lateral acceleration is read from"), found.readable)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the roll has settled, its angle's range over the window as a share of its mean"), found.roll_spread, 0.0, ROLL_SETTLED_SHARE)
+    scenario_fixture::record(fmt(mut allocator, "${label}: the centre's offset to the outer side of the hubs' middle in metres, signed"), found.shift)
+    scenario_fixture::record(fmt(mut allocator, "${label}: the offset's signed contribution to the estimates' miss, g c / (a h), as a share of M a h / t"), run.scenario.gravity * found.shift / (found.accel * theory_fixture::centre_height(spec)))
     scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the window is steady, its halves' lateral accelerations' difference as a share"), found.steady, 0.0, STEADY_SHARE)
     scenario_fixture::record(fmt(mut allocator, "${label}: lateral acceleration in m/s^2"), found.accel)
     scenario_fixture::record(fmt(mut allocator, "${label}: M a h / t in newtons"), want)

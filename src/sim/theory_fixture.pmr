@@ -120,8 +120,10 @@ pub fn rear_brake_margin(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
 }
 
 // The load, in newtons, that moves from a car's inner side to its outer one in a steady corner of lateral acceleration
-// `acceleration`: the whole car's mass at its centre's height over the track, `M a h / t`. The outer side carries that much
-// more and the inner side that much less than at rest.
+// `acceleration`: the whole car's mass at its centre's height over the track, `M a h / t`. It is the outer side's load over
+// the inner side's, halved, for a car whose weight is shared evenly between its sides: an absolute side imbalance against a
+// centred reference, not the change from the loads the car actually rests on. The 4x4's centre sits inward of its hubs'
+// middle, so its resting loads already carry a side difference (about -256 N of half-difference) that is no part of it.
 pub fn side_load_transfer(spec: *car_spec::CarSpec, acceleration: f32) -> f32 {
     return total_mass(spec) * acceleration * centre_height(spec) / (2.0 * spec.axles.half_track)
 }
