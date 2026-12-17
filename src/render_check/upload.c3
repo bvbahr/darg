@@ -3,9 +3,9 @@
 
 // The upload's failure path (D-D27DHMNKZT2EEBU4): a reload uploads a whole picture beside the one that is drawn, and a GPU
 // that refuses a mesh must leave the renderer as it was. Forced here with a mesh whose buffer is larger than any GL can
-// allocate, which the driver reports as an error of its own; the headless tests force the same refusal through a fake GPU
-// (src/tests/fake_gpu.c3). Then the real picture of the shipped course and 4x4 is uploaded through the renderer, drawn from,
-// and released, and the renderer holds what it held.
+// allocate and holds no client memory, which the GL must refuse with an error of its own (GL_OUT_OF_MEMORY); the headless tests
+// force the same refusal through a fake GPU (src/tests/fake_gpu.c3). Then the real picture of the shipped course and 4x4 is
+// uploaded through the renderer and released, and the renderer holds what it held.
 module darg::render_check::upload;
 
 import darg::app::files;
@@ -33,7 +33,9 @@ fn bool check(renderer::Renderer* renderer, course::Course* proving_ground, file
 	// A mesh the GL cannot hold is refused, and nothing of it is left.
 	mesh::Mesh cube = mesh::unit_cube();
 	mesh::Mesh huge = cube;
-	huge.vertices = ((float*)(uptr)0x1000)[:IMPOSSIBLE_FLOATS];
+	// Handed to the GL as a null pointer, which glBufferData takes to mean "allocate, copy nothing", so no client memory is read
+	// whatever the driver does; the GL's own rule (GL_OUT_OF_MEMORY: no data store of that size can be made) is the refusal.
+	huge.vertices = ((float*)null)[:IMPOSSIBLE_FLOATS];
 	usz? refused = renderer.try_upload(&huge);
 	if (catch err = refused)
 	{
