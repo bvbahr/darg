@@ -374,7 +374,7 @@ let CAR_SHARE_MOST  = 0.15
     let world_bytes = course_build::world_bytes(&course, &mut setup) orelse err { panic("${err}") }
     let mut world_arena = #alloc mem::Arena.create(world_bytes, name = "world")
     let mut bodies      = mut world_arena.allocator()
-    let drove = #alloc Drove.driven(&mut bodies, settings, content.tuning.step_hz, course, made.vehicle, started)
+    let drove = #alloc Drove.driven(&mut bodies, &mut setup, settings, content.tuning.step_hz, course, made.vehicle, started)
     let world = drove.world
     let car   = drove.car
 
@@ -472,13 +472,16 @@ struct Drove {
 
 #alloc fn Drove.driven(
     allocator: *mut mem::Allocator,
+    scratch:   *mut mem::Allocator,
     settings:  world_settings::WorldSettings,
     step_hz:   int,
     course:    course::Course,
     vehicle:   car::Vehicle,
     started:   int,
 ) -> Drove {
-    let mut world  = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err { panic("${err}") }
+    let mut world = #alloc course_build::build(mut allocator, mut scratch, settings, step_hz, course) orelse err {
+        panic("${err}")
+    }
     let mut driven = #alloc driven_car::DrivenCar.launched(&mut world, vehicle, world.course.starts[started]) orelse err {
         panic("${err}")
     }

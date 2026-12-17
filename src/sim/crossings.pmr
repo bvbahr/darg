@@ -336,7 +336,7 @@ fn greatest_along(points: []vecmath::Vec3, axis: int) -> f32 {
 }
 
 #alloc fn built(bench: *Bench, ground: course::Course, allocator: *mut mem::Allocator) -> course_world::CourseWorld {
-    return #alloc course_build::build(mut allocator, bench.settings, bench.step_hz, ground) orelse err {
+    return #alloc course_build::build(mut allocator, mut allocator, bench.settings, bench.step_hz, ground) orelse err {
         panic("${err}")
     }
 }

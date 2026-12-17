@@ -33,7 +33,7 @@ let SLIDE_WITHIN = 0.10
 }
 
 #alloc fn built_of(allocator: *mut mem::Allocator, course: course::Course, rate: step_rate::Rate) -> course_world::CourseWorld {
-    return #alloc course_build::build(mut allocator, shipped_rate_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
+    return #alloc course_build::build(mut allocator, mut allocator, shipped_rate_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
         panic("${err}")
     }
 }
@@ -57,7 +57,7 @@ let SLIDE_WITHIN = 0.10
     let world_bytes = course_build::world_bytes(&loaded, &mut allocator) orelse err { panic("${err}") }
     let mut world_arena     = #alloc mem::Arena.create(world_bytes, name = "world")
     let mut world_allocator = mut world_arena.allocator()
-    let world = #alloc course_build::build(&mut world_allocator, shipped_rate_fixture::settings_at(&mut allocator, rate), rate.step_hz, loaded) orelse err {
+    let world = #alloc course_build::build(&mut world_allocator, &mut allocator, shipped_rate_fixture::settings_at(&mut allocator, rate), rate.step_hz, loaded) orelse err {
         panic("${err}")
     }
     assert(world.paved.len() == PAVED_REGIONS)

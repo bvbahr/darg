@@ -51,7 +51,7 @@ let HALF_BOX = 0.5
         course_fixture::waypoint(mut allocator, 8.0, HALF_BOX, 8.0, 5.0),
     ])
     let course = course_fixture::course_with_targets(mut allocator, [ground], [start], [pusher, ghost])
-    return #alloc course_build::build(mut allocator, course_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
+    return #alloc course_build::build(mut allocator, mut allocator, course_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
         panic("${err}")
     }
 }
@@ -322,7 +322,7 @@ let PUSHED_SECONDS: f32 = 3.0
     let settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS.replace(mut allocator, "400.0", cap)) orelse err {
         panic("${err}")
     }
-    let world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+    let world = #alloc course_build::build(mut allocator, mut allocator, settings, step_hz, course) orelse err {
         return some(fmt(mut allocator, "${err}"))
     }
     course_world::destroy(world)
@@ -410,14 +410,14 @@ let PUSHED_SECONDS: f32 = 3.0
     let bad_bytes  = course_build::world_bytes(&bad, &mut scratch)  orelse err { panic("${err}") }
     let mut arena     = #alloc mem::Arena.create(good_bytes, name = "world")
     let mut allocator = mut arena.allocator()
-    let world = #alloc course_build::build(&mut allocator, settings, course_fixture::STEP_HZ, good) orelse err {
+    let world = #alloc course_build::build(&mut allocator, &mut scratch, settings, course_fixture::STEP_HZ, good) orelse err {
         panic("${err}")
     }
     assert(arena.usage().peak <= good_bytes)
     course_world::destroy(world)
     let mut tight      = #alloc mem::Arena.create(bad_bytes, name = "refusal")
     let mut allocator2 = mut tight.allocator()
-    let _ = #alloc course_build::build(&mut allocator2, settings, course_fixture::STEP_HZ, bad) orelse err {
+    let _ = #alloc course_build::build(&mut allocator2, &mut scratch, settings, course_fixture::STEP_HZ, bad) orelse err {
         let said = fmt(&mut scratch, "${err}")
         assert(said.contains("bad"), said)
         assert(tight.usage().peak <= bad_bytes)

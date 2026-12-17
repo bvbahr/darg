@@ -14,7 +14,7 @@ fn Region.fixture_plan() -> Region {
 // What the census says of a course of `slabs`: nothing, or its refusal as it prints.
 #alloc fn verdict(allocator: *mut mem::Allocator, slabs: []Str) -> Str {
     let course = course_fixture::course_of(mut allocator, slabs, [one_start(mut allocator)])
-    let world  = #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+    let world  = #alloc course_build::build(mut allocator, mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
     let mut said = ""

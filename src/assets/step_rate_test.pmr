@@ -199,7 +199,7 @@ fn cpu_model(allocator: *mut mem::Allocator) -> Str {
     let world_bytes = course_build::world_bytes(&loaded, mut allocator) orelse err { panic("${err}") }
     let mut world_arena     = #alloc mem::Arena.create(world_bytes, name = "world")
     let mut world_allocator = mut world_arena.allocator()
-    let mut world = #alloc course_build::build(&mut world_allocator, settings, rate.step_hz, loaded) orelse err {
+    let mut world           = #alloc course_build::build(&mut world_allocator, mut allocator, settings, rate.step_hz, loaded) orelse err {
         panic("${err}")
     }
     let slab = course_world::paved_at(&world, runup) orelse panic("the runup is not paved")

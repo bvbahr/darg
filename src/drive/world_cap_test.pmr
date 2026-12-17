@@ -66,28 +66,32 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     return course_fixture::course_with_targets(mut allocator, slabs.slice(0, slabs.len()), starts, routes.slice(0, routes.len()))
 }
 
-// The stress course and the 4x4's rig ask at most two fifths of what a generation keeps (a third until regions_of took
-// the index of the slabs from the world's bytes, as it finds what is beside each slab with it, which is a twentieth more
-// of this course's), and the course is built in the bytes asked for (the peak read here leaves out the rig's derivation, which this does not run). Finding what is beside
+// The stress course and the 4x4's rig ask at most a third of what a generation keeps, and the course is built in the
+// bytes asked for, finding its regions in a scratch of paving_scratch bytes of its own (the peak read here leaves out the rig's derivation, which this does not run). Finding what is beside
 // its slabs asks a quarter of the looks the budget gives at the most: the policy of the budget (paving::LOOKS_PER_ELEMENT)
 // is that it is at least four times what a course the repo has asks, and this is the one that asks the most, 88 an
 // element on average.
-#alloc fn test_the_stress_course_asks_two_fifths_of_a_generations_world_at_most() {
+#alloc fn test_the_stress_course_asks_a_third_of_a_generations_world_at_most() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let course = stress(&mut scratch)
     let needs  = session::world_need(&course, &mut scratch) orelse err { panic("${err}") }
-    assert((5 * needs) <= (2 * session::WORLD_MOST), "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
+    assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
     let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("${err}") }
     let budget   = paving::looks_budget(course.elements.len())
     assert((4 * estimate.looked) <= budget, "the stress course looked at ${estimate.looked} of ${budget}")
     let asked = course_build::world_bytes(&course, &mut scratch) orelse err { panic("${err}") }
     let mut world_arena = #alloc mem::Arena.create(asked, name = "world")
     let mut allocator   = mut world_arena.allocator()
-    let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
+    let most = paving::paving_scratch(course.elements.len())
+    let mut finding = #alloc mem::Arena.create(most, name = "finding")
+    let mut finder  = mut finding.allocator()
+    let world = #alloc course_build::build(&mut allocator, &mut finder, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
     assert(world_arena.usage().peak <= asked)
+    assert(finding.usage().peak <= most, "finding the regions took ${finding.usage().peak} of ${most}")
+    assert(finding.usage().peak > 0, "the regions were found without the scratch")
     assert(world.paved.len() == REGIONS, "paved ${world.paved.len()} regions")
     assert(world.bodies.len() + world.targets.len() == (REGIONS * REGION_SIDE_X * REGION_SIDE_Z) + STRESS_TARGETS)
     course_world::destroy(world)
@@ -361,7 +365,7 @@ fn crossings_of(course: *course::Course) -> int {
         let course   = #alloc loaded(&mut scratch, layouts[k], "regions")
         let elements = course.elements.len()
         let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("${names[k]}: ${err}") }
-        let found    = paving::regions_counting(&course, &mut scratch)
+        let found    = paving::regions_counting(&course, &mut scratch, &mut scratch)
         let work     = found.work
         let regions  = found.regions.len()
         assert(work.looked == estimate.looked, "${names[k]}: ${elements} elements looked at ${work.looked}, the estimate at ${estimate.looked}")
@@ -384,7 +388,7 @@ fn crossings_of(course: *course::Course) -> int {
     let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let strips = #alloc loaded(&mut scratch, layout_fixture::strips(&mut scratch, 128, paving::SLABS_MOST), "strips")
-    let found  = paving::regions_counting(&strips, &mut scratch)
+    let found  = paving::regions_counting(&strips, &mut scratch, &mut scratch)
     assert(found.regions.len() == 128, "${found.regions.len()} regions of strips")
     assert(found.regions.iter().all({ region =>
         region.elements.len() == paving::SLABS_MOST
@@ -392,14 +396,15 @@ fn crossings_of(course: *course::Course) -> int {
     assert(found.work.tried == 128 * 2 * (paving::SLABS_MOST - 1), "${found.work.tried} pairs compared")
     assert(found.work.looked <= paving::looks_budget(strips.elements.len()), "looked at ${found.work.looked}")
     let pairs  = #alloc loaded(&mut scratch, layout_fixture::pairs(&mut scratch, 31, 201), "pairs")
-    let paired = paving::regions_counting(&pairs, &mut scratch)
+    let paired = paving::regions_counting(&pairs, &mut scratch, &mut scratch)
     assert(paired.regions.len() == 31 * 201, "${paired.regions.len()} regions of pairs")
     assert(paired.work.tried == pairs.elements.len(), "${paired.work.tried} pairs compared for ${pairs.elements.len()} slabs")
     assert(paired.work.looked <= paving::looks_budget(pairs.elements.len()), "looked at ${paired.work.looked}")
 }
 
-// A course of many regions that world_fits accepts is built in the bytes world_bytes asked, which hold what finding its
-// regions takes (the index of its slabs and the tables of the finding), and each pair of slabs is a paved body.
+// A course of many regions that world_fits accepts is built in the bytes world_bytes asked, finding its regions (the
+// index of its slabs and the tables of the finding) in a scratch of paving_scratch bytes, which it does not leave empty,
+// and each pair of slabs is a paved body.
 #alloc fn test_a_course_of_many_regions_is_built_in_the_bytes_asked() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
@@ -408,10 +413,15 @@ fn crossings_of(course: *course::Course) -> int {
     let asked = course_build::world_bytes(&course, &mut scratch) orelse err { panic("${err}") }
     let mut world_arena = #alloc mem::Arena.create(asked, name = "world")
     let mut allocator   = mut world_arena.allocator()
-    let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
+    let most = paving::paving_scratch(course.elements.len())
+    let mut finding = #alloc mem::Arena.create(most, name = "finding")
+    let mut finder  = mut finding.allocator()
+    let world = #alloc course_build::build(&mut allocator, &mut finder, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
     assert(world.paved.len() == 21 * 101, "paved ${world.paved.len()} regions")
     assert(world_arena.usage().peak <= asked, "the build took ${world_arena.usage().peak} of ${asked}")
+    assert(finding.usage().peak <= most, "finding the regions took ${finding.usage().peak} of ${most}")
+    assert(finding.usage().peak > 0, "the regions were found without the scratch")
     course_world::destroy(world)
 }

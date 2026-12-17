@@ -107,13 +107,14 @@ pub let WORLD_MOST = 16 * mem::MB
 let BOUND_MOST = mem::MB
 
 // The bytes finding what the world of a course takes (world_need) takes of a generation at most, for the most elements
-// a course may have: it keeps them, as an arena frees nothing, so they are reserved with the rest.
+// a course may have: it keeps them, as an arena frees nothing, so they are reserved with the rest. Building the world
+// finds its regions with as much again (course_build::build), so a generation reserves it twice.
 let SCRATCH_MOST = paving::paving_scratch(course::MAX_ELEMENTS * course::PARTS_MOST)
 
 // The bytes a generation takes at most from the content folder `folder`: the documents, the override and the course
 // laid on them, the names, and the world.
 pub fn generation_bytes(folder: Str) -> int {
-    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST + SCRATCH_MOST
+    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST + (2 * SCRATCH_MOST)
 }
 
 // The bytes the world of `course` and the rig take of a generation, at most. Finding them takes
@@ -156,7 +157,7 @@ pub #alloc fn Built.build(allocator: *mut mem::Allocator, request: Request, blue
     }
     world_fits(&course, mut allocator) orelse return
     let made = rig::Rig.derive(mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
-    let mut world = #alloc course_build::build(mut allocator, content.settings, content.tuning.step_hz, course) orelse return
+    let mut world = #alloc course_build::build(mut allocator, mut allocator, content.settings, content.tuning.step_hz, course) orelse return
     let driven = #alloc driven_car::DrivenCar.launched(&mut world, made.vehicle, course.starts[started]) orelse err {
         course_world::destroy(world)
         return err

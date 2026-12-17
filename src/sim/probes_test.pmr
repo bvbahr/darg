@@ -12,7 +12,7 @@ fn start_in_the_middle(allocator: *mut mem::Allocator) -> Str {
 
 #alloc fn world_of(allocator: *mut mem::Allocator, slabs: []Str) -> course_world::CourseWorld {
     let course = course_fixture::course_of(mut allocator, slabs, [start_in_the_middle(mut allocator)])
-    return #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+    return #alloc course_build::build(mut allocator, mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
 }
@@ -231,7 +231,7 @@ struct Built {
 #alloc fn built_for(rig: Rig, allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int) -> Built {
     let start  = course_fixture::start(mut allocator, "mark", rig.start_x, 0.0, -5.0, 0.0)
     let course = course_fixture::course_of(mut allocator, rig.elements, [start])
-    let mut world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+    let mut world = #alloc course_build::build(mut allocator, mut allocator, settings, step_hz, course) orelse err {
         panic("${err}")
     }
     assert(world.paved.len() == rig.paved)

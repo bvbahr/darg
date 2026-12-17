@@ -215,7 +215,7 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
     ])
     let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
     let mut laid   = mut paving.allocator()
-    for region in regions_of(&course, &mut laid) {
+    for region in regions_in(&course, &mut allocator, &mut laid) {
         let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
     }
     assert(paving.usage().peak <= bytes_of(&course, &mut allocator))
@@ -243,7 +243,7 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
     for course in [listed, reversed] {
         let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
         let mut laid   = mut paving.allocator()
-        let regions = regions_of(&course, &mut laid)
+        let regions = regions_in(&course, &mut allocator, &mut laid)
         for region in regions {
             let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
         }
@@ -637,7 +637,7 @@ fn row_of(allocator: *mut mem::Allocator, count: int) -> course::Course {
     // the region's own and against beside_by_scan, which fail when a corner is not counted.
     let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
     let mut laid   = mut paving.allocator()
-    for region in regions_of(&course, &mut laid) {
+    for region in regions_in(&course, &mut allocator, &mut laid) {
         let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
     }
     assert(paving.usage().peak <= bytes_of(&course, &mut allocator), "paving took ${paving.usage().peak} of ${bytes_of(&course, &mut allocator)}")
@@ -651,7 +651,7 @@ fn row_of(allocator: *mut mem::Allocator, count: int) -> course::Course {
     let course = row_of(&mut allocator, SLABS_MOST + 1)
     let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
     let mut laid   = mut paving.allocator()
-    let regions = regions_of(&course, &mut laid)
+    let regions = regions_in(&course, &mut allocator, &mut laid)
     assert(regions.len() == 1)
     let said = refusal(&mut laid, &course, &regions[0])
     assert(said.contains(fmt(&mut allocator, "over the ${SLABS_MOST} one mesh may hold")), said)
@@ -745,10 +745,11 @@ fn assert_regions_as_a_scan(course: *course::Course, name: int, allocator: *mut 
     return found.len()
 }
 
-// What regions_of takes from its allocator is within regions_bytes, whatever the course: pairs of slabs (the most regions),
-// strips (the most slabs in them), slabs apart (none), ramps and slabs on top of each other. The arena is twice the bytes,
-// so that a formula that says too little shows as the peak past it and not as an arena that ran out.
-#alloc fn test_regions_of_takes_no_more_than_regions_bytes() {
+// What regions_in keeps in its allocator is within regions_bytes, and what it finds them with in its scratch within
+// paving_scratch, whatever the course: pairs of slabs (the most regions), strips (the most slabs in them), slabs apart
+// (none), ramps and slabs on top of each other. The arenas are far larger than the bytes, so that a formula that says too
+// little shows as the peak past it and not as an arena that ran out.
+#alloc fn test_regions_in_keeps_no_more_than_regions_bytes_and_finds_them_in_paving_scratch() {
     let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let layouts = [
@@ -759,11 +760,15 @@ fn assert_regions_as_a_scan(course: *course::Course, name: int, allocator: *mut 
         layout_fixture::heap(&mut scratch, 40, paved = true),
     ]
     for k, records in layouts {
-        let course = layout_fixture::course_of(&mut scratch, records)
-        let most   = regions_bytes(course.elements.len())
+        let course       = layout_fixture::course_of(&mut scratch, records)
+        let most         = regions_bytes(course.elements.len())
+        let finding_most = paving_scratch(course.elements.len())
         let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "regions")
         let mut allocator = mut arena.allocator()
-        let _ = regions_of(&course, &mut allocator)
-        assert(arena.usage().peak <= most, "layout ${k}: ${course.elements.len()} elements took ${arena.usage().peak} of ${most}")
+        let mut finding   = #alloc mem::Arena.create(16 * mem::MB, name = "finding")
+        let mut finder    = mut finding.allocator()
+        let _ = regions_in(&course, &mut finder, &mut allocator)
+        assert(arena.usage().peak <= most, "layout ${k}: ${course.elements.len()} elements kept ${arena.usage().peak} of ${most}")
+        assert(finding.usage().peak <= finding_most, "layout ${k}: ${course.elements.len()} elements took ${finding.usage().peak} of ${finding_most} to find")
     }
 }

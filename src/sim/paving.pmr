@@ -176,10 +176,18 @@ pub struct Region {
 
 // Every region of `course`: each two or more slabs that meet, one after another. Which slabs a region holds does not
 // hang on the order the course lists them in; regions come in the order of their first slab.
-// cost: paving_bytes(course) in allocator, with the triangles of every region; the questions that find what is beside
-// each slab are those paving_estimate counts, so a course that world_fits accepts takes no more than its budget of looks
+// cost: paving_bytes(course) in allocator, with the triangles of every region, and what finding them takes (regions_in)
+// from the same allocator; the questions that find what is beside each slab are those paving_estimate counts, so a
+// course that world_fits accepts takes no more than its budget of looks
 pub fn regions_of(course: *course::Course, allocator: *mut mem::Allocator) -> Array[Region] {
-    return regions_counting(course, mut allocator).regions
+    return regions_counting(course, mut allocator, mut allocator).regions
+}
+
+// The same, with what finding the regions takes (the index, the plans and the tables of the finding, paving_scratch(the
+// course's elements) bytes at most) from `scratch`, which holds nothing of the regions: only the regions themselves
+// (regions_bytes) are taken from `allocator`.
+pub fn regions_in(course: *course::Course, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> Array[Region] {
+    return regions_counting(course, mut scratch, mut allocator).regions
 }
 
 // What the work of building a course's paving was, in the units its bounds are held in: `looked` the nodes and slabs the
@@ -197,23 +205,23 @@ pub struct Counted {
     pub work:    Work,
 }
 
-// regions_of, with its work.
-pub fn regions_counting(course: *course::Course, allocator: *mut mem::Allocator) -> Counted {
+// regions_in, with its work.
+pub fn regions_counting(course: *course::Course, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> Counted {
     let count = course.elements.len()
     // each slab names one of its region's slabs, which names the first of them in the end
-    let mut joined = Array[int].with_len(mut allocator, count)
+    let mut joined = Array[int].with_len(mut scratch, count)
     for i in 0..count {
         set joined[i] = i
     }
-    let slabs = Slabs.of(course, mut allocator)
+    let slabs = Slabs.of(course, mut scratch)
     let work  = unite_meeting(&slabs, &mut joined)
-    let mut sizes = Array[int].with_len(mut allocator, count)
+    let mut sizes = Array[int].with_len(mut scratch, count)
     for i in 0..count {
         set sizes[find(&mut joined, i)] += 1
     }
     let mut regions = Array[Region].with_cap(mut allocator, sizes.count_where({ size => size > 1 }))
     // the place in `regions` of the region whose first slab is the one named, which is where a slab is put in turn
-    let mut place = Array[int].with_len(mut allocator, count)
+    let mut place = Array[int].with_len(mut scratch, count)
     for first in 0..count {
         if sizes[first] < 2 {
             continue
@@ -277,22 +285,20 @@ fn unite(mut joined: []mut int, i: int, j: int) {
     set joined[max(a, b)] = min(a, b)
 }
 
-// The bytes regions_of takes from its allocator for a course of `count` elements, at most: the index the slabs beside each
-// are found with, as paving_scratch has it, the three tables of the regions' finding, and for each two elements a region
-// with its slabs.
+// The bytes regions_in keeps in its allocator for a course of `count` elements, at most: a region for each two elements,
+// and the slabs of all of them. What it finds them with is in its scratch (paving_scratch).
 pub fn regions_bytes(count: int) -> int {
     let regions_most = count / 2
-    let tables       = 3 * ((count * #sizeof(int)) + ALIGN_MOST)
-    let regions      = (regions_most * (#sizeof(Region) + ALIGN_MOST)) + ALIGN_MOST + (count * #sizeof(int))
-    return tables + regions + paving_scratch(count)
+    return (regions_most * (#sizeof(Region) + ALIGN_MOST)) + ALIGN_MOST + (count * #sizeof(int))
 }
 
-// The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: what
-// regions_of takes (regions_bytes), and for each two elements the ten arrays of the triangles of a region, and for each
+// The bytes regions_in and the Triangles.of of every region take from their allocator for `course`, at most: what
+// regions_in keeps (regions_bytes), and for each two elements the ten arrays of the triangles of a region, and for each
 // slab that could be paved its plan as it is, as lined and as laid, the joins of its level and of its edges on both axes and its laid
 // heights, the triangles of a fan to every point of its outline, each stretch of the outline with a wall whose two
 // upright edges are cut once for each slab beside it, and the ends of those walls.
-// cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with. O(n log n) in the
+// cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with (a build finds the
+// regions with the same, in its own scratch). O(n log n) in the
 // course's elements: the index is made by a heapsort, and the questions are linear in all, as they are stopped at a
 // budget (LOOKS_PER_ELEMENT), a course that takes more being refused (Tangled).
 pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> int | Tangled {
@@ -414,11 +420,12 @@ fn Group.of(course: *course::Course, marked: bool, allocator: *mut mem::Allocato
     return Group(plans = plans, elements = elements, index = box_index::Index.of(boxes, mut allocator))
 }
 
-// The bytes paving_estimate takes from its allocator for `course` of `count` elements, at most, whatever it holds: the
-// slabs that could be paved, their places in the course and their boxes and the indexes of them, two groups of them
-// between them.
+// The bytes paving_estimate, and regions_in finding the regions, take from their allocators for a course of `count`
+// elements, at most, whatever it holds: the slabs that could be paved, their places in the course and their boxes and
+// the indexes of them, two groups of them between them, and the three tables of the regions' finding.
 pub fn paving_scratch(count: int) -> int {
-    return (count * (#sizeof(Plan) + #sizeof(int) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (6 * ALIGN_MOST)
+    let tables = 3 * ((count * #sizeof(int)) + ALIGN_MOST)
+    return (count * (#sizeof(Plan) + #sizeof(int) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (6 * ALIGN_MOST) + tables
 }
 
 // What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it (a

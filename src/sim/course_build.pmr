@@ -46,8 +46,9 @@ let ALIGN_MOST = 64
 let REFUSAL_BYTES = 1024
 
 // The world for `course`, stepped `step_hz` times a second under `settings`, with every element and target built in
-// and every start checked. The caller destroys it.
-pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
+// and every start checked. The caller destroys it. Finding the regions takes paving::paving_scratch(the course's
+// elements) bytes of `scratch`, which the world does not keep, as finding world_bytes does.
+pub #alloc fn build(allocator: *mut mem::Allocator, scratch: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
     let paths = targets::Targets.of(mut allocator, &course, step_hz)
     check_reach(&course, &paths, settings, step_hz, mut allocator) orelse return
     let mut world = course_world::CourseWorld(
@@ -59,7 +60,7 @@ pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::Wo
         paths   = paths,
         ticks   = 0,
     )
-    #alloc populate(&mut world, mut allocator) orelse err {
+    #alloc populate(&mut world, mut scratch, mut allocator) orelse err {
         course_world::destroy(world)
         return err
     }
@@ -90,8 +91,8 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
     }
 }
 
-#alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
-    let regions     = paving::regions_of(&world.course, mut allocator)
+#alloc fn populate(world: *mut course_world::CourseWorld, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let regions     = paving::regions_in(&world.course, mut scratch, mut allocator)
     set world.paved = Array[course_world::Paved].with_cap(mut allocator, regions.len())
     paving::marked_all_paved(&world.course, regions, mut allocator) orelse return
     for region in regions {
