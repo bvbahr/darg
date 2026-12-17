@@ -154,8 +154,8 @@ fn deepest_into(parts: Array[chassis_overlap_fixture::BoxOverlap], owners: Array
     scenario_fixture::finish(&report)
 }
 
-// One pose of the wheel at `place`: that the car's wheel there is into the chassis' boxes, and that Box3D yet keeps no touching
-// contact of the wheel or of the chassis.
+// One pose of the wheel at `place`: that the car's wheel there is into the chassis' boxes, and that Box3D yet keeps no contact
+// object of the wheel or of the chassis, touching or not: the pair never reached the narrow phase.
 #alloc fn judge_pose(report: *mut scenario_fixture::Report, allocator: *mut mem::Allocator, made: *rig::Rig, assembled: *assembly::Assembly, place: suspension::Place, pose: chassis_overlap_fixture::Pose) {
     let fitting = made.fittings[int(place)]
     let label   = fmt(mut allocator, "${fitting} at travel ${pose.travel} m and steer ${pose.steer} rad")
@@ -167,8 +167,8 @@ fn deepest_into(parts: Array[chassis_overlap_fixture::BoxOverlap], owners: Array
     scenario_fixture::record(fmt(mut allocator, "${label}: its sphere's deepest into a chassis box, in metres"), chassis_overlap_fixture::deepest(sphere))
     scenario_fixture::record(fmt(mut allocator, "${label}: its tyre and rim boxes' deepest into a chassis box, in metres"), chassis_overlap_fixture::deepest_box(parts))
     let seen = #alloc chassis_overlap_fixture::put_at(&mut scenario, place, pose)
-    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no touching contact of the wheel"), seen.wheel == 0)
-    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no touching contact of the chassis with a wheel"), not seen.chassis)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no contact object of the wheel"), seen.wheel == 0)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no contact object of the chassis"), seen.chassis == 0)
     scenario_fixture::destroy(&scenario)
 }
 

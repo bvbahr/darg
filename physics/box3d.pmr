@@ -331,6 +331,13 @@ pub struct Counters {
 // manifolds a touching contact holds are there; a contact whose shapes are apart is not.
 #link("b3Body_GetContactData") pub extern fn body_get_contact_data(body: BodyId, data: *mut ContactData, capacity: i32) -> i32
 
+// How many contact objects the body is in now, touching or not, with any body: Box3D makes one for each pair of shapes
+// whose fattened bounding boxes overlap and whose filter and joints do not keep them apart, and removes it when they part.
+// Zero at the time of the call proves the body is in no contact object then, which the touching contacts of
+// `body_get_contact_data` cannot; it says nothing of pairs that were made and removed since. Box3D calls the count
+// conservative: it is an upper bound on the contacts a read finds, not their number.
+#link("b3Body_GetContactCapacity") pub extern fn body_get_contact_capacity(body: BodyId) -> i32
+
 // What the sub-steps of the last step pushed along the normals of every manifold point of a contact, in newton seconds:
 // above zero when some point took an impulse in the step (a speculative point can too, so it is not proof the shapes
 // touched), zero when no point received a normal impulse. Box3D's own force estimate is half of this over the step's length
