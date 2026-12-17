@@ -85,14 +85,14 @@ let APPROACH_SHARE: f32 = 0.8;
 // The bounds of the transitions (DESIGN G7): the front entry within this many times the circle's, the lateral
 // acceleration under this many times the patch's mu g within DROP_WITHIN seconds of it, and on the wet stripe
 // back to this share of its value before the patch within RETURN_WITHIN seconds of the rear axle's exit.
-let ENTRY_TIMES:    f32 = 1.5;
-let DROP_TO:        f32 = 1.1;
-let DROP_WITHIN:    f32 = 0.3;
-let RETURN_TO:      f32 = 0.9;
-let RETURN_WITHIN:  f32 = 1.0;
-let BEFORE_ENTRY:   f32 = 1.0;
-let AFTER_EXIT:     f32 = 2.0;
-let CIRCLE_STEP:    f32 = 0.001;
+let ENTRY_TIMES:   f32 = 1.5;
+let DROP_TO:       f32 = 1.1;
+let DROP_WITHIN:   f32 = 0.3;
+let RETURN_TO:     f32 = 0.9;
+let RETURN_WITHIN: f32 = 1.0;
+let BEFORE_ENTRY:  f32 = 1.0;
+let AFTER_EXIT:    f32 = 2.0;
+let CIRCLE_STEP:   f32 = 0.001;
 
 // The moving mean the transitions' lateral acceleration is read through, in seconds: the sim's own acceleration
 // readout's (sim::ACCELERATION_SECONDS). DESIGN leaves it open; the 0.25 s mean of the ramps still holds 0.1 s of the
@@ -164,7 +164,7 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
 
     let dt = 1.0 / t.step_hz;
     var trace: scenario::Sample[>..] = [scenario::course_sample(s)];
-    var raw: f32[>..] = [];
+    var raw:   f32[>..]              = [];
     var front_in = -1;
     var rear_in = -1;
     var rear_out = -1;
@@ -181,7 +181,7 @@ fn transition(c: const course::Course&, r: rig::Rig, crossing: Crossing) {
         if front_in < 0 && under(s.world, now.at, rig::front_z(r)) == patch { front_in = index; }
         if rear_in < 0 && under(s.world, now.at, rig::rear_z(r)) == patch { rear_in = index; }
         if rear_in >= 0 && rear_out < 0 && under(s.world, now.at, rig::rear_z(r)) != patch { rear_out = index; }
-        if rear_out >= 0 && (index - rear_out) as f32 * dt >= AFTER_EXIT { finished = index; break; }
+        if rear_out >= 0 && (index - rear_out) * dt >= AFTER_EXIT { finished = index; break; }
     }
     harness::check(str("G7: the front axle enters the patch, ", label), front_in >= 0);
     harness::check(str("G7: the rear axle leaves the patch, ", label), rear_out >= 0);

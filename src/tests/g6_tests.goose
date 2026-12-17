@@ -24,9 +24,9 @@ import tests.scenario;
 import tests.theory;
 import vec;
 
-let GRAVITY:      f32 = 9.81;
-let ROAD_SPEED:   f32 = 100.0 / 3.6;
-let ICE_SPEED:    f32 = 50.0 / 3.6;
+let GRAVITY:    f32 = 9.81;
+let ROAD_SPEED: f32 = 100.0 / 3.6;
+let ICE_SPEED:  f32 = 50.0 / 3.6;
 let FULL_PEDAL = car::Controls { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0 };
 
 // The reference brakes of G5 and G6 (DESIGN), N m a wheel.
@@ -37,7 +37,7 @@ let REFERENCE_REAR:  f32 = 600.0;
 // the model's, and on the course of the uniform run's from the same entry speed; the heading strays no more than this
 // many degrees and the car no more than this many metres, over at least this many seconds of samples over
 // LOOK_FROM m/s; a car in a 6 m lane stays within this many metres of its centre line.
-let REST_TIMES:    f32 = 1.5;
+let REST_TIMES:     f32 = 1.5;
 let DISTANCE_SHARE: f32 = 0.07;
 let COURSE_SHARE:   f32 = 0.10;
 let MAX_HEADING:    f32 = 2.0;
@@ -49,16 +49,16 @@ let LANE_HALF:      f32 = 2.05;
 // The marker that is the braking line the course's lanes start at, how far ahead of the starts the notes put it, and
 // the seconds a course run may take after the pedal goes down.
 let LINE_MARKER:    const u8[:] = "braking_line";
-let LINE_AHEAD:     f32 = 60.0;
-let COURSE_SECONDS: f32 = 30.0;
+let LINE_AHEAD:     f32         = 60.0;
+let COURSE_SECONDS: f32         = 30.0;
 
 // A material of the course and the speed it is braked from, from the start `start` that the course gives it.
 struct Surface { material: const u8[:], speed: f32, start: const u8[:] }
 
-let SURFACES = [Surface { material: "asphalt_dry",  speed: ROAD_SPEED, start: "s5a_brake_dry_100" },
-                Surface { material: "asphalt_wet",  speed: ROAD_SPEED, start: "s5a_brake_wet_100" },
+let SURFACES = [Surface { material: "asphalt_dry", speed: ROAD_SPEED, start: "s5a_brake_dry_100" },
+                Surface { material: "asphalt_wet", speed: ROAD_SPEED, start: "s5a_brake_wet_100" },
                 Surface { material: "loose_gravel", speed: ROAD_SPEED, start: "s5a_brake_loose_100" },
-                Surface { material: "ice",          speed: ICE_SPEED,  start: "s5a_brake_ice_50" }];
+                Surface { material: "ice", speed: ICE_SPEED, start: "s5a_brake_ice_50" }];
 
 fn run() {
     var c = course::Course { .. };

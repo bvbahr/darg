@@ -25,13 +25,13 @@ let LOOK_EVERY:   f32 = 0.1;
 // lateral acceleration is to the left, the front slip the mean of the front wheels', each moving-mean filtered.
 root struct Ramp {
     trace:   scenario::Sample[>..] = [],
-    steer:   f32[>..] = [],
-    lateral: f32[>..] = [],
-    slip:    f32[>..] = [],
-    step:    f32 = 0.0,
-    ended:   motion::Sweep = motion::Sweep.Running,
-    peak:    motion::Peak = motion::Peak { index: 0, value: 0.0, counts: false },
-    plateau: i64 = -1,
+    steer:   f32[>..]              = [],
+    lateral: f32[>..]              = [],
+    slip:    f32[>..]              = [],
+    step:    f32                   = 0.0,
+    ended:   motion::Sweep         = motion::Sweep.Running,
+    peak:    motion::Peak          = motion::Peak { index: 0, value: 0.0, counts: false },
+    plateau: i64                   = -1,
 }
 
 // The command whose centreline wheel angle is `seconds` into the ramp.
@@ -51,7 +51,7 @@ fn ramp(r: rig::Rig, material: const u8[:], speed: f32, out: Ramp&) {
     let look = (LOOK_EVERY / dt + 0.5) as i64;
     var i = 0;
     for _ in ((LIMIT + 1.0) / dt) as i64 {
-        let steer = command(r, i as f32 * dt);
+        let steer = command(r, i * dt);
         scenario::step(s, car::Controls { throttle: scenario::held_throttle(speed, scenario::planar_speed(s)),
                                           brake: 0.0, handbrake: 0.0, steer: steer });
         let before = out.trace[out.trace.len - 1];

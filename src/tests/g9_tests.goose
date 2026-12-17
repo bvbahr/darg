@@ -26,8 +26,8 @@ let SPEED:           f32 = 72.0 / 3.6;
 // The levels, in g, a step corners at, how long each is held, and how much of the end of it is measured; the
 // straight run that comes first is held for the same.
 let LEVELS_G = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
-let STEP_SECONDS:    f32 = 2.0;
-let MEASURED:        f32 = 1.0;
+let STEP_SECONDS: f32 = 2.0;
+let MEASURED:     f32 = 1.0;
 
 // A step's roll is within this share of the prediction, or this many degrees of it where the prediction is under
 // SMALL_DEGREES.
@@ -65,14 +65,14 @@ fn lean(r: rig::Rig, steers: f32[6], sign: f32, side: const u8[:]) {
             trace.push(scenario::sample(s));
         }
     }
-    harness::check(str("G9: the speed holds turning ", side), motion::speed_error(trace[..], SPEED, 0.0, STEP_SECONDS * (1 + LEVELS_G.len) as f32) <= motion::HELD_SPEED_TOLERANCE);
+    harness::check(str("G9: the speed holds turning ", side), motion::speed_error(trace[..], SPEED, 0.0, STEP_SECONDS * (1 + LEVELS_G.len)) <= motion::HELD_SPEED_TOLERANCE);
     let straight = measured_roll(trace[..], 0);
     harness::measure(str("G9: the roll of the straight run, degrees"), motion::degrees(straight));
     var before = straight;
     for k in LEVELS_G.len {
         let level = LEVELS_G[k];
         let name = str("turning ", side, " at ", level, " g");
-        let from = (STEP_SECONDS * (k + 1) as f32) + (STEP_SECONDS - MEASURED);
+        let from = (STEP_SECONDS * (k + 1)) + (STEP_SECONDS - MEASURED);
         let lateral = motion::mean_acceleration(trace[..], from, from + MEASURED).chassis_lateral;
         let roll = measured_roll(trace[..], k + 1);
         let predicted = theory::roll(r, lateral, GRAVITY);
@@ -87,6 +87,6 @@ fn lean(r: rig::Rig, steers: f32[6], sign: f32, side: const u8[:]) {
 
 // The mean roll over the last MEASURED seconds of phase `phase`.
 fn measured_roll(trace: scenario::Sample[:], phase: i64) -> f32 {
-    let from = STEP_SECONDS * (phase + 1) as f32 - MEASURED;
+    let from = STEP_SECONDS * (phase + 1) - MEASURED;
     return motion::mean(trace, from, from + MEASURED, motion::roll_of);
 }

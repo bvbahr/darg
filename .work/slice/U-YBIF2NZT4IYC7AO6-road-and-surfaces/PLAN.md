@@ -61,7 +61,7 @@ The mechanisms land in the order their gates need them: drag, the brake override
     - releasing the brake, or touching the throttle, leaves reverse on that step, with the forward gear and the drive's direction changed on the same step and no interruption; pressing the brake again while rolling backwards above `reverse_below` brakes;
     - a reset with the brake held clears the latch, and the reset step re-enters reverse from rest; a multi-step frame's reset reaches only its first step.
   - Mutation: forward speed restored; the latch dropped (the rule made stateless), which fails the first case.
-- [ ] **7. Grip-patch fixtures and gates.** In the full reference configuration.
+- [x] **7. Grip-patch fixtures and gates.** In the full reference configuration.
   - Uniform-material fixtures; G6 uniform runs and the course runs from the material line, with the road.json notes rewritten from G6's model and the course identifiers; G7 steady runs and the course transitions with entry and exit asserted; G9; G10.
   - Proof: G6, G7, G9, G10.
   - Mutation: ground friction ignored; drag left out of the locked case; tyre friction halved; anti-roll doubled.
