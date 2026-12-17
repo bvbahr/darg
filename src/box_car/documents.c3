@@ -6,6 +6,7 @@
 // copy of a figure of it.
 module darg::box_car::documents;
 
+import darg::box_car::fenders;
 import darg::box_car::spec;
 import darg::sim::content;
 import darg::sim::tuning;
@@ -19,6 +20,9 @@ fn String golden_text() => (String)$embed("../../fixtures/classic_4x4_golden.jso
 
 // The figures the box car adds to the golden's, each citing where it comes from.
 fn String box_car_text() => (String)$embed("../../fixtures/box_car.json");
+
+// The fender probes the tests carry on the box car's chassis.
+fn String fender_probes_text() => (String)$embed("../../fixtures/fender_probes.json");
 
 fn String game_tuning_text() => (String)$embed("../../content/tuning.json");
 
@@ -56,6 +60,15 @@ fn spec::Spec the_spec()
 	spec::Spec spec;
 	assert(spec::read(golden_text(), box_car_text(), &game, &cited, &spec, &refusal), "the box car: %s", refusal.message());
 	return spec;
+}
+
+// The fender probes as their document gives them.
+fn fenders::Fenders the_fenders()
+{
+	content::Refusal refusal;
+	fenders::Fenders probes;
+	assert(fenders::read(fender_probes_text(), &probes, &refusal), "the fender probes: %s", refusal.message());
+	return probes;
 }
 
 // The friction of the surface a scenario's ground has by default, as the course's materials give it.

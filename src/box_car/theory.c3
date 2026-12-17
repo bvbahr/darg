@@ -28,6 +28,24 @@ fn float[spec::WHEELS] static_loads(spec::Spec* spec)
 // What the whole car weighs.
 fn float weight(spec::Spec* spec) => spec.whole_mass * spec.gravity;
 
+// ---- W6: the springs over a bump and on crossed ground (Goose's tests/theory.goose and bump_tests.goose) ----
+
+// Where a corner's travel stops at its upper limit, along its joint from the spring's free point: the sag it stands at and the
+// bump above it.
+fn float upper_travel(spec::Spec* spec) => spec.rest() + spec.bump;
+
+// The share of its static load the lightest wheel keeps on crossed ground with two diagonal corners lifted by `lift`. The
+// springs push and the chassis is rigid, so the other two corners are left `lift / 2` below the chassis's plane and a wheel
+// keeps load until that reaches the spring's sag: statically `1 - lift / (2 sag)`, whose zero is a lift of twice the sag.
+fn float crossed_lightest_share(spec::Spec* spec, float lift) => 1.0f - 0.5f * lift / spec.rest();
+
+// The torque at each of `wheels` wheels that Goose's 4x4 gives at `throttle` pulling away in first gear: the engine's torque
+// at idle (`idle_torque`), through the first ratio and the final drive, shared by the wheels (owner's ruling on W6.3, match-torque).
+fn float reference_wheel_torque(float throttle, float idle_torque, float first_ratio, float final_drive, int wheels) => throttle * idle_torque * first_ratio * final_drive / (float)wheels;
+
+// The throttle on the box car's constant drive, which gives `steady` N m a wheel at full throttle, that gives each wheel `torque`.
+fn float matching_throttle(float torque, float steady) => torque / steady;
+
 // The share of the whole car's weight the rear axle carries at rest, from the whole car's centre.
 fn float rear_share(spec::Spec* spec) => (spec.wheels[0].hub.z - spec.whole_centre.z) / spec.wheelbase();
 
