@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -25,9 +26,7 @@ Brief: W-ON-4X4.md, P1 to P10 and "Brief: w-obstacle-4x4 (T5a)". Records: D-M2X3
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Held for the lead: W11.1's control on the 4x4 misses locally (Q-O3); the owner chooses to change its scenario or drop it. Everything else is done and committed; no merge, push or PR.
+Held for the owner's answer to Q-O3 (W11.1's control) on sheet pomar-w-misses (/opt/coding/share/darg/pomar-w-misses/pomar-w-misses.ask.json).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -85,6 +84,7 @@ Peaks read through `arena.usage().peak`, the same under `mise run test` and `--r
 Each passing 4x4 test run alone: invocation wall time, less the compile total `--time` reports, less the start-up of a filter matching nothing (0.16 s in debug and release), each by a filter that matched exactly one test (the tests are named so that no name contains another; each passing test's line in the raw files shows "1 passed"; the files also hold two zero-match calibration rows and the failing control). The raw lines are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/timing-debug.txt and timing-release.txt (scratch, not durable). Information, no bound. The control (a miss) is excluded from the reported timings.
 - debug, seconds: wall on 0.96; strip at 60 Hz 0.88; strip at the shipped rate 1.05; strip off 0.87; step on 1.27; step off 1.29; classifier table 0.00.
 - release, seconds: wall on 0.50; strip at 60 Hz 0.49; strip at the shipped rate 0.67; strip off 0.48; step on 0.65; step off 0.65; classifier table 0.00.
+- CI on draft #126 (run 50042775588): 1034 passed, 1 failed, exactly the W11.1 control (P9 holds).
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
