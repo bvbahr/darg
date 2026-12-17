@@ -14,14 +14,14 @@ success_criteria:
 # task/w-obstacle-4x4
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+W11.1 to W11.3 on the 4x4 with DESIGN section 4's added and replaced gates, so the box car's W11 can go at T6.
 
 ## Scope
-In: TODO
-Out: TODO
+In: src/sim/obstacle_fixture.pmr (the expectation and the share as arguments, the classifier, the control), src/assets/classic_w_obstacle_test.pmr, B-ZSNZBLLVKFOF54B7, the comparison table under `#### T5a`.
+Out: the box car's W11 (wheel_obstacle_test keeps "neither climbed nor stopped" until T6), any bound not in the brief.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+Brief: W-ON-4X4.md, P1 to P10 and "Brief: w-obstacle-4x4 (T5a)". Records: D-M2X3COGVGUWEQ44E, D-IPOZ2AHEAOTCCSHW (the 4x4 comes from classic_fixture).
 
 
 ## Next
@@ -30,6 +30,13 @@ TODO: what is already true, what must stay true, resources available.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+### Disproofs, written before any 4x4 figure was measured
+Each bound is the brief's (W-ON-4X4.md T5a), derived from DESIGN section 4, Goose's tolerances or the specification, not from a run:
+- W11.1 control (continuous off): disproved by the chassis' furthest reach past the far face of 0.1 m or less (a sub-step at 25 m/s is 0.10 m, twice the wall), or by a tyre past the far face.
+- W11.1 (continuous on): disproved by a chassis past the near face by more than 0.05 m, or any body past the far face.
+- W11.2: disproved by a rear wheel not 1 m past the strip, a lean over 10 degrees, or at the shipped rate a speed share outside [0.8, 1.05].
+- W11.3: disproved by outcome "neither", a precondition failing (finite, reached, a wheel bore on the step, the run's length: arrival + 0.15 v / a + STOP_WINDOW, a = r g M / M_eff), the highest speed of the last 2 s not under 0.025 m/s, a heading of 15 degrees or more, the fastest backward speed over 0.15 x 8 m/s, a roll back over (0.15 v)^2 / (2 a), a lean over 30 degrees, or (continuous on) a tyre more than 0.05 m inside.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -42,3 +49,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 the step classifier and its table test pass
