@@ -240,8 +240,8 @@ pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     scenario_fixture::check(&mut report, "W7 all four wheels were on the patch and nothing else", windows.found)
     scenario_fixture::check(&mut report, "W7 the last wheel left the patch and a full second of the run follows", windows.recovered)
     scenario_fixture::check(&mut report, "W7 before: all four wheels bore on the ground around the patch, for at least six steps", windows.covered)
-    // A run that never reached the patch, or never left it, has no windows to read (the before window would end before it begins):
-    // the report ends here with the lines above.
+    // A run whose patch, recovery or before window is incomplete leaves a window the reads below would index past (a run that
+    // never left the patch can still have a valid before window): the report ends here with the lines above.
     if not (windows.found and windows.recovered and windows.covered) {
         scenario_fixture::finish(&report)
         scenario_fixture::destroy(&run.scenario)

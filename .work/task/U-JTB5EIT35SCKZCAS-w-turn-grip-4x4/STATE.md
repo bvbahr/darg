@@ -71,6 +71,7 @@ Round 1 fixes: the test-level assert that the control's window was reached and r
 
 ### Local misses at 60/4, pending CI (P9: no pin)
 These are local misses, not yet P9-verified: CI has not run (the lead pushes a draft PR for it). W5.3 reach 0.6176, W7.1 on-share 0.7770, and W7.2's rule line (outcome 0.35). Shipped-rate diagnosis (240/8, temporary edit of Config.standard, reverted): W5.3 0.8852 passes, W7.1 on-share 0.9896 passes with end side-slip 7.80 deg failing 5, control 4.2125 m/s2 so the rule would keep 0.4, W7.2 passes. Log: /scratch/agent1/darg/U-JTB5EIT35SCKZCAS/t4_shipped_rate.txt.
+- Astra r2 (01MA1SVJJ62TRQ1JMSY79Z7KG6): ready for CI and the owner's call; its one low finding (the guard comment) fixed by the lead.
 
 ## Harvest
 - [ ] decision: W7's patch moves to 0.35 on the 4x4 at 60/4 (rule outcome Moves; owner-gated, Q10); main already gates 0.35 (D-2DG5BJ2GEKOAFV5T)
