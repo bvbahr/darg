@@ -48,7 +48,7 @@ struct Sim {
     prop_poses:   pose::Pose[..course::MAX_PROPS],
     tick:         i64,
     // Whether the brake pedal is driving the car backwards: the latch `controls` takes and gives back.
-    reversing:    bool,
+    reversing: bool,
     // The forward speed the last step ended at and the steps' accelerations over the latest ACCELERATION_SECONDS,
     // a ring written at `accelerated`, which a reset empties.
     last_speed:    f32,

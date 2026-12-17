@@ -76,26 +76,25 @@ fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle:
         keep_revs(box, d, throttle, road);
         return;
     }
-    var left = false;
     if throttle < 0.0 {
         box.gear = REVERSE;
         clear(box);
     } else if box.gear == REVERSE {
         box.gear = forward_gear(d, throttle, road, dt);
         clear(box);
-        left = true;
     }
     if box.shift_left > 0.0 {
         box.shift_left = max(0.0, box.shift_left - dt);
     } else {
         box.downshift_hold = max(0.0, box.downshift_hold - dt);
     }
-    if box.shift_left <= 0.0 && box.gear != REVERSE && !left { shift(box, d, hunting, throttle, road, dt); }
+    if box.shift_left <= 0.0 && box.gear != REVERSE { shift(box, d, hunting, throttle, road, dt); }
     keep_revs(box, d, throttle, road);
 }
 
 // The forward gear the rule gives at the road's speed for a box coming out of reverse: 1st near rest, a higher
-// one for a car rolling backwards fast. It is the box's choice and no shift, so the clutch stays closed.
+// one for a car rolling backwards fast. It is the box's choice and no shift, so the clutch stays closed
+// and the rule, at its own fixed point, moves nothing more this step.
 fn forward_gear(d: rig::Drive, throttle: f32, road: Road, dt: f32) -> i64 {
     var gear = 0;
     for _ in d.ratios.len {

@@ -52,7 +52,7 @@ The mechanisms land in the order their gates need them: drag, the brake override
     - "never changes down under a held throttle" stays.
   - Proof, all in the full reference configuration: G1 complete, G2 (a)–(g) with (b′), (d′), upshift progression, clutch-engaged time, and bounded recovery cases, G3 with the interruption off and on; G4, G4b and G5 rerun with the new gearbox and engine braking. The "1st shown at 88/99 km/h" reproductions now fail as intended and become G2 (d).
   - Mutation: stuck gear, no interruption (run against G2 and G3, both results recorded), engine braking left connected during an open-clutch shift (fails G2 b′), guard removed, downshift deferred one step, inhibit ignored, anti-hunting recovery rule disabled (fails G2 g on ice with `shift_interruption = true`), wheelspin-specific upshift suppression (passes dry G2 a, fails G2 g upshift progression on ice), unbounded wheelspin inhibit (`wheelspin_inhibit_max_s` ignored, fails G2 g split-grip stationary recovery), engine braking removed, the (1 − throttle) scale removed.
-- [ ] **6. Reverse latch.**
+- [x] **6. Reverse latch.**
   - `sim::controls` takes and returns the reverse latch (DESIGN approach 4); the sim keeps it, evaluates it every step, clears it on reset before that step's controls, and the gearbox takes the reverse ratio or the forward gear at the latch's edges.
   - **Planned tests**, extending `src/tests/sim_tests.goose:113–128` (kept: the brake at speed brakes; the brake with the throttle on brakes):
     - reverse from rest accelerates backwards past `reverse_below` and keeps reversing while the brake is held;
